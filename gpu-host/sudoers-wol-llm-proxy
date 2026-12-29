@@ -1,0 +1,9 @@
+# /etc/sudoers.d/wol-llm-proxy  on the GPU host (setup-gpu-host.sh installs it;
+# by hand: replace youruser, check with visudo -cf <file>)
+# Lets the proxy's SSH user shut the host down and start/stop the LLM services — nothing else.
+youruser ALL=(root) NOPASSWD: /usr/bin/shutdown
+youruser ALL=(root) NOPASSWD: /usr/bin/systemctl start ollama.service, /usr/bin/systemctl stop ollama.service
+youruser ALL=(root) NOPASSWD: /usr/bin/systemctl start speaches.service, /usr/bin/systemctl stop speaches.service
+youruser ALL=(root) NOPASSWD: /usr/bin/systemctl start qwen3-tts.service, /usr/bin/systemctl stop qwen3-tts.service
+youruser ALL=(root) NOPASSWD: /usr/bin/systemctl start basalt.service, /usr/bin/systemctl stop basalt.service
+youruser ALL=(root) NOPASSWD: /usr/bin/systemctl start docling.service, /usr/bin/systemctl stop docling.service

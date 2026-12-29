@@ -1,0 +1,23 @@
+[Unit]
+Description=wol-llm-proxy (wake-on-request Ollama/OpenAI proxy)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=wol-llm-proxy
+Group=wol-llm-proxy
+Environment=HOME=/var/lib/wol-llm-proxy
+ExecStart=/opt/wol-llm-proxy/venv/bin/python -m wol_llm_proxy --config /etc/wol-llm-proxy/config.yaml
+Restart=always
+RestartSec=3
+StateDirectory=wol-llm-proxy
+StateDirectoryMode=0750
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/wol-llm-proxy
+
+[Install]
+WantedBy=multi-user.target

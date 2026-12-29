@@ -1,0 +1,41 @@
+# Template: install-basalt.sh fills in the @…@ values.
+# /etc/systemd/system/basalt.service on the GPU host — Basalt (github.com/jesdga95/basalt),
+# a second inference engine for MoE models larger than the card. Started and
+# stopped by wol-llm-proxy over SSH like Ollama; enabled at boot is fine too
+# ("lazy": nothing is loaded until the first request).
+#
+# Network: the API answers the LAN (the proxy) with a key; the process may talk
+# to localhost and the LAN only — no internet. It downloads nothing at run time.
+
+[Unit]
+Description=Basalt inference engine (OpenAI/Anthropic-compatible, port 8090)
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=@MODELS_DIR@
+
+[Service]
+Type=exec
+User=@USER@
+Group=@USER@
+ExecStart=/usr/bin/basalt-inference serve --config /etc/basalt/basalt_config.json --api-key-file /etc/basalt/api-key
+WorkingDirectory=@MODELS_DIR@
+# /usr/lib/basalt is root-owned: bytecode goes to the user's cache, beside
+# Basalt's own state and engine.log (~/.cache/basalt/<hash>/engine.log).
+Environment=PYTHONPYCACHEPREFIX=%h/.cache/basalt/pycache
+Environment=PYTHONUNBUFFERED=1
+# A large pack loads from disk for a while; stopping hands GPU and RAM back.
+TimeoutStartSec=900
+TimeoutStopSec=120
+Restart=on-failure
+RestartSec=15
+
+IPAddressDeny=any
+IPAddressAllow=localhost @LAN@
+NoNewPrivileges=yes
+ProtectSystem=full
+# Basalt writes measured totals next to its config
+ReadWritePaths=/etc/basalt
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

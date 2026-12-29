@@ -1,0 +1,119 @@
+# /etc/wol-llm-proxy/config.yaml  (owner root:wol-llm-proxy, mode 0640 — holds the token)
+
+listen:
+  host: 0.0.0.0
+  port: 11434
+
+# The GPU host that sleeps. CHANGE address, mac, broadcast and ssh_user, and the
+# base_url of every upstream you use.
+host:
+  address: 192.168.1.20
+  mac: "aa:bb:cc:dd:ee:ff"
+  broadcast: 192.168.1.255        # explicit; derived from address only as fallback
+  wol_port: 9
+  ssh_user: youruser
+  ssh_key: /var/lib/wol-llm-proxy/.ssh/id_ed25519
+  known_hosts: /var/lib/wol-llm-proxy/.ssh/known_hosts
+  probe_ports: [11434, 22]           # any one answering = host is up
+  # Optional: an HTTP service of your own on the host. GET <agent_url>/busy says
+  # whether something else (a stream, a long job) still needs the machine.
+  # agent_url: http://192.168.1.20:8770
+  # agent_token: ""
+
+power:
+  wake_timeout_s: 240
+  poll_interval_s: 2
+  resend_wol_every_s: 30
+  idle_shutdown_minutes: 30          # host woken by the proxy, default profile
+  background_idle_minutes: 5         # woken by a request with X-Idle-Profile: background
+  verify_after_s: 180
+  retry_after_s: 300
+  watchdog_interval_s: 60
+  service_boot_grace_s: 20
+  service_start_timeout_s: 120
+  probe_cache_s: 5
+
+state_dir: /var/lib/wol-llm-proxy
+
+# Bearer token for POST /proxy/wake and /proxy/shutdown. Empty = both disabled.
+token: "CHANGE-ME"
+
+# Optional: keep a second model out of VRAM.
+#   off     – pass model names through
+#   rewrite – any model not in `allowed` becomes `model`
+#   reject  – any model not in `allowed` gets a 400
+pinning:
+  mode: off
+  model: "qwen3.8:27b-mtp-q4_K_M"
+  allowed: []                        # empty = [model]
+
+default_upstream: ollama             # serves the Ollama API and every unlisted path
+
+upstreams:
+  ollama:
+    base_url: http://192.168.1.20:11434
+    health_path: /api/version
+    routes: [/api/chat, /api/generate, /api/embed, /api/embeddings,
+             /v1/chat/completions, /v1/completions, /v1/embeddings, /v1/messages,
+             /api/pull, /api/delete, /api/create, /api/copy, /api/push]
+    systemd_unit: ollama.service
+    enabled: true
+
+  # Everything below is optional: set enabled to true for what your host runs.
+
+  speaches:
+    base_url: http://192.168.1.20:8000
+    health_path: /health
+    routes: [/v1/audio/transcriptions, /v1/audio/translations, /v1/audio/speech]
+    systemd_unit: speaches.service
+    # A voice message: chat and speech follow within seconds. Start the TTS and
+    # load the model (and num_ctx) this client chatted with last, in parallel
+    # with the transcription, instead of one after the other.
+    warm_on_request: [ollama, qwen3-tts]
+    enabled: false
+
+  qwen3-tts:
+    base_url: http://192.168.1.20:8880
+    health_path: /health
+    routes: [/v1/audio/speech]
+    model_match: ["qwen3-tts*"]      # /v1/audio/speech with such a model goes here
+    systemd_unit: qwen3-tts.service
+    idle_stop_minutes: 10            # free the VRAM after 10 min unused
+    # Taking turns with a large-context LLM: stopped before Ollama loads a
+    # model above this num_ctx (a large-context model); before it
+    # starts again, such a model is unloaded (anything smaller stays).
+    stop_for_ctx_above: 65536
+    enabled: false
+
+  # A second engine for MoE models larger than the card (gpu-host/basalt/).
+  # It fills the whole card, so it and Ollama take turns: before a Basalt
+  # request Ollama unloads its models, before an Ollama request Basalt sleeps
+  # (VRAM freed, experts kept in RAM). Neither is ever cut off mid-answer.
+  basalt:
+    base_url: http://192.168.1.20:8090
+    health_path: /health
+    routes: [/v1/chat/completions, /v1/messages, /v1/responses]
+    model_match: ["basalt-*"]        # the aliases in /etc/basalt/basalt_config.json
+    systemd_unit: basalt.service
+    exclusive_with: [ollama]
+    release: "POST /sleep"           # falls back to stopping the unit
+    acquire: "POST /wake"
+    api_key: ""                      # /etc/basalt/api-key on the GPU host
+    idle_stop_minutes: 30            # stop the unit: frees the RAM copy too
+    idle_sleep_s: 300                # = basalt_config.json "idle-sleep": /v1/models marks the model asleep after it
+    enabled: false
+
+  # docling-serve (gpu-host/docling/): PDF reading for PaperlessBrain's hybrid
+  # ingestion, on the GPU host's CPU. No LLM API, so it gets a port of its own
+  # on the proxy: everything arriving on 5001 goes here, wakes the host and
+  # counts as activity like an inference request — except the health check.
+  # PaperlessBrain: DOCLING_URL=http://<proxy>:5001
+  docling:
+    base_url: http://192.168.1.20:5001
+    health_path: /health
+    listen_port: 5001
+    quiet_paths: [/health]
+    list_models: false
+    systemd_unit: docling.service
+    enabled: false
+
