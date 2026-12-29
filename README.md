@@ -96,6 +96,18 @@ decision with its reason.
 
 In your clients, replace the address of the GPU PC with the address of the proxy.
 
+### Updating
+
+`git pull && ./deploy/install.sh` in your clone keeps your config. Or let the proxy
+follow `main` by itself:
+
+```bash
+./deploy/auto-update.sh --enable     # checks every 5 minutes; --disable stops it
+```
+
+It waits until no request is running, and goes back to the previous commit if the new
+one does not answer. Log: `journalctl -u wol-llm-proxy-update`.
+
 ### If it does not wake up
 
 - Does `ethtool <interface>` on the GPU PC show `Wake-on: g`?

@@ -50,6 +50,14 @@ if [ -n "${fresh:-}" ]; then
   echo "then: systemctl start wol-llm-proxy"
   exit 0
 fi
+# An update in the background (auto-update.sh) must not cut off an answer.
+if [ -n "${WAIT_FOR_IDLE:-}" ]; then
+  port="$("$APP/venv/bin/python" -c 'from wol_llm_proxy import config; print(config.load("/etc/wol-llm-proxy/config.yaml").listen_port)')"
+  for _ in $(seq 1 1800); do   # at most an hour
+    curl -fsS -m 5 "http://127.0.0.1:$port/proxy/status" 2>/dev/null | grep -q '"inflight":[1-9]' || break
+    sleep 2
+  done
+fi
 systemctl restart wol-llm-proxy.service
 sleep 2
 systemctl --no-pager --lines=5 status wol-llm-proxy.service || true
