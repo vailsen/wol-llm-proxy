@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wol-llm-proxy design draft</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;
+ --bg:light-dark(#fbfaf8,#15141c);--panel:light-dark(#fff,#1e1d28);--soft:light-dark(#f1efeb,#292836);--line:light-dark(#e3e0da,#34323f);
+ --ink:light-dark(#211f2b,#f0eef5);--mute:light-dark(#686474,#a5a1b3);
+ --act:light-dark(#3a3874,#b9b5ff);--on-act:light-dark(#fff,#1b1a33);
+ --good:light-dark(#087a1a,#4fd165);--bad:light-dark(#c22f30,#ff8586);
+ --s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);--s3:light-dark(#00b894,#00a888);
+ --r:14px}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1{font-size:32px;line-height:1.1;margin:0;letter-spacing:-.02em}h2{font-size:20px;margin:0;line-height:1.25}h3{font-size:16px;margin:0}
+p{margin:0}a{color:inherit}small,.m{color:var(--mute);font-size:14px}code,pre{font-family:ui-monospace,"JetBrains Mono",monospace;font-size:14px}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer;min-height:40px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel);font-weight:600}
+button:hover{background:var(--soft)}button.p{background:var(--act);color:var(--on-act);border-color:transparent}button.p:hover{filter:brightness(1.1)}
+button.t{border:0;background:none;padding:0 8px;color:var(--mute)}button.t:hover{color:var(--ink)}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--act);outline-offset:2px}
+input[type=text],input[type=number],select{min-height:42px;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:0 12px;width:100%}
+.app{display:grid;grid-template-columns:216px minmax(0,1fr);min-height:100vh}
+nav{padding:22px 12px;border-right:1px solid var(--line);position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:2px}
+nav b{font-size:17px;padding:0 12px 18px;display:flex;gap:9px;align-items:center}nav b svg{width:24px}
+nav a{padding:9px 12px;border-radius:10px;text-decoration:none;color:var(--mute);font-weight:500}
+nav a:hover{color:var(--ink)}nav a[aria-current]{background:var(--soft);color:var(--ink);font-weight:600}
+nav .end{margin-top:auto;text-align:left;padding-left:12px}
+main{padding:30px clamp(16px,3.5vw,48px) 80px;max-width:1280px;width:100%}
+.head{display:flex;flex-wrap:wrap;gap:12px;align-items:end;justify-content:space-between;margin-bottom:24px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.sp{justify-content:space-between}.stack{display:grid;gap:16px}.sec{margin-top:36px;display:grid;gap:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:20px}
+.list{background:var(--panel);border:1px solid var(--line);border-radius:var(--r)}.list>*{padding:14px 20px;border-top:1px solid var(--line)}.list>*:first-child{border-top:0}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}th{text-align:left;font-weight:500;color:var(--mute);font-size:14px}th,td{padding:11px 20px;border-top:1px solid var(--line);white-space:nowrap}tr:first-child th{border-top:0}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+/* hosts: the sky tells the state */
+.hosts{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr))}
+.host{border-radius:20px;overflow:hidden;position:relative;padding:22px 24px;min-height:310px;display:flex;flex-direction:column;gap:14px;isolation:isolate}
+.host.up{background:linear-gradient(#ffc978,#ffe6bd);color:#3a2407}.host.asleep{background:linear-gradient(#1f1e42,#47467c);color:#f2f0ff}.host.waking{background:linear-gradient(#4a3f78,#e88f76);color:#fff}
+.host>svg{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.host .m{color:inherit;opacity:.85}.host h2{font-size:25px;letter-spacing:-.01em}
+.host button{background:#ffffff2e;border-color:transparent;color:inherit}.host button:hover{background:#ffffff4d}.host button.p{background:#3a2407;color:#fff}.host.asleep button.p,.host.waking button.p{background:#fff;color:#26254d}
+.host .big{font-size:20px;font-weight:600;line-height:1.25}.host .foot{margin-top:auto}
+.meters{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.meters b{display:block;font-size:18px}.bar{height:7px;border-radius:4px;background:#0000001f;margin-top:5px;overflow:hidden}.bar i{display:block;height:100%;background:#a04a10;border-radius:4px}
+.panel .bar,.list .bar{background:var(--soft)}.panel .bar i,.list .bar i{background:var(--s1)}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:20px 20px}.figs b{display:block;font-size:30px;letter-spacing:-.02em;line-height:1.15}
+.tl{display:grid;grid-template-columns:110px 1fr;gap:8px 14px;align-items:center}.tl div{height:18px;border-radius:5px;background:#47467c;position:relative;overflow:hidden}.tl i{position:absolute;inset-block:0;background:#ffc054}
+.hrs{display:flex;justify-content:space-between;color:var(--mute);font-size:13px}
+.tag{font-size:13px;font-weight:600;padding:2px 9px;border-radius:7px;background:var(--soft);white-space:nowrap}.ok::before,.no::before,.zz::before{margin-right:6px}.ok::before{content:"●";color:var(--good)}.no::before{content:"■";color:var(--bad)}.zz::before{content:"◐"}
+.addr{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}.addr .panel{display:grid;gap:8px}.addr code{font-size:17px;font-weight:600;overflow-wrap:anywhere}
+pre{background:var(--soft);padding:14px 16px;border-radius:10px;overflow-x:auto;margin:10px 0 0}
+details summary{cursor:pointer;display:flex;gap:12px;align-items:center;flex-wrap:wrap;list-style:none}summary::-webkit-details-marker{display:none}.meth{font:600 13px ui-monospace,monospace;width:44px;color:var(--mute)}
+.sw{appearance:none;width:46px;height:27px;border-radius:14px;background:light-dark(#b9b5bf,#56535f);position:relative;cursor:pointer;margin:0;flex:none;transition:background .15s}.sw::after{content:"";position:absolute;inset:3px auto 3px 3px;width:21px;border-radius:50%;background:#fff;transition:translate .15s}.sw:checked{background:var(--act)}.sw:checked::after{translate:19px;background:var(--on-act)}
+.form{display:grid;gap:16px 24px;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}label.f{display:grid;gap:5px;font-weight:500}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}.tabs button[aria-pressed=true]{background:var(--act);color:var(--on-act);border-color:transparent}
+.ch{width:100%;height:230px;display:block;overflow:visible}.ch text{fill:var(--mute);font-size:13px}.lg{display:flex;gap:16px;flex-wrap:wrap;font-size:14px}.lg i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.two{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);padding:7px 11px;border-radius:9px;font-size:14px;display:none;z-index:9}
+dialog{border:0;border-radius:18px;padding:26px;background:var(--panel);color:var(--ink);width:min(560px,calc(100vw - 32px));box-shadow:0 20px 70px #0006}dialog::backdrop{background:#14122299}dialog .stack{gap:18px}
+#toast{position:fixed;bottom:24px;left:50%;translate:-50%;background:var(--ink);color:var(--bg);padding:11px 18px;border-radius:11px;font-weight:500;opacity:0;transition:opacity .2s;pointer-events:none;z-index:20}#toast.on{opacity:1}
+.chat{display:grid;gap:10px}.chat p{padding:10px 14px;border-radius:12px;background:var(--soft);max-width:85%}.chat p:nth-child(odd){justify-self:end;background:var(--act);color:var(--on-act)}
+@media(max-width:820px){.app{display:block}nav{position:static;height:auto;flex-direction:row;overflow-x:auto;border:0;border-bottom:1px solid var(--line);padding:10px 12px}nav b{padding:0 10px 0 4px}nav b span{display:none}nav a,nav button,nav b{white-space:nowrap;flex:none}nav .end{margin:0}main{padding-top:20px}h1{font-size:27px}th,td{padding:10px 14px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+<nav id="nav" aria-label="Pages"></nav>
+<main id="main"></main>
+</div>
+<div id="tip"></div><div id="toast" role="status"></div><dialog id="dlg"></dialog>
+<script>{
+const $=(s,e=document)=>e.querySelector(s), esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
+const PROXY='192.168.1.10';
+const hosts=[
+ {id:'studio',name:'Studio PC',ip:'192.168.1.20',gpu:'RTX 5090',state:'up',model:'qwen3.8:27b',note:'Answering Open WebUI, 61 tok/s',util:87,vram:[24.1,32],temp:64,foot:'Sleeps after 30 min without requests',on:[[7.5,12],[13.2,20.4]],off:false},
+ {id:'attic',name:'Attic server',ip:'192.168.1.21',gpu:'RTX 3090',state:'asleep',model:'',note:'Last used at 14:12 by Paperless',util:0,vram:[0,24],temp:0,foot:'Wakes on the next request, about 38 s',on:[[9,10.3],[13.6,14.7]],off:false}];
+const services=[
+ {n:'Ollama',h:'Studio PC',p:11434,on:1,s:'ok',t:'Running',d:'Chat and embeddings'},
+ {n:'Basalt',h:'Studio PC',p:8090,on:1,s:'zz',t:'Ready, model unloaded',d:'Large models. Takes turns with Ollama'},
+ {n:'Speaches',h:'Studio PC',p:8000,on:1,s:'ok',t:'Running',d:'Speech to text'},
+ {n:'Qwen3-TTS',h:'Studio PC',p:8880,on:1,s:'zz',t:'Starts on demand',d:'Text to speech, own voices'},
+ {n:'docling',h:'Studio PC',p:5001,on:0,s:'',t:'Off',d:'Reads PDFs, with OCR'},
+ {n:'Ollama',h:'Attic server',p:11434,on:1,s:'zz',t:'Host asleep',d:'Chat and embeddings'},
+ {n:'Strata',h:'Attic server',p:8080,on:1,s:'zz',t:'Host asleep',d:'One large model'}];
+const models=[
+ {n:'qwen3.8:27b',e:'Ollama',h:'Studio PC',g:17.7,c:65536,l:1,max:262144},{n:'gemma4:12b',e:'Ollama',h:'Studio PC, Attic server',g:7.2,c:131072,l:0,max:262144},
+ {n:'basalt-qwen4-35b',e:'Basalt',h:'Studio PC',g:34,c:262144,l:0,max:262144},{n:'nomic-embed',e:'Ollama',h:'Attic server',g:.3,c:8192,l:0,max:8192},{n:'strata-flash',e:'Strata',h:'Attic server',g:72,c:131072,l:0,max:262144}];
+const keys=[{n:'Open WebUI',k:'wlp_7Hq2…x9Fa',s:'All services',u:'just now',on:1},{n:'Paperless',k:'wlp_Rm0c…4tLe',s:'Ollama, docling',u:'14:12 today',on:1},{n:'Old laptop',k:'wlp_Zk8w…p1Qs',s:'Ollama',u:'3 weeks ago',on:0}];
+const eps=[['OpenAI','POST','/v1/chat/completions','Chat with any model','Ollama, Basalt, Strata',1,'{"model": "qwen3.8:27b",\n  "messages": [{"role": "user", "content": "Hello"}]}'],['OpenAI','POST','/v1/embeddings','Text to vectors','Ollama',1,'{"model": "nomic-embed", "input": "Hello"}'],['OpenAI','GET','/v1/models','All models, and which are in memory','All',0,''],['Anthropic','POST','/v1/messages','Chat, as Claude Code uses it','Basalt, Strata',1,'{"model": "basalt-qwen4-35b", "max_tokens": 200,\n  "messages": [{"role": "user", "content": "Hello"}]}'],['Ollama','POST','/api/chat','Ollama chat with options','Ollama',1,'{"model": "qwen3.8:27b",\n  "messages": [{"role": "user", "content": "Hello"}],\n  "options": {"num_ctx": 65536}}'],['Ollama','GET','/api/tags','All Ollama models','Ollama',0,''],['Speech','POST','/v1/audio/transcriptions','Speech to text','Speaches',1,''],['Speech','POST','/v1/audio/speech','Text to speech','Qwen3-TTS',1,'{"model": "qwen3-tts", "input": "Hello", "voice": "ryan"}'],['Proxy','GET','/proxy/status','Asleep, waking or up. Needs no key','Proxy',0,'']];
+const hist=[['20:24','Open WebUI','qwen3.8:27b','Studio PC','1,204 in, 386 out','61 tok/s','6.9 s'],['20:21','Open WebUI','qwen3.8:27b','Studio PC','820 in, 512 out','62 tok/s','8.8 s'],['20:02','Open WebUI','whisper-large','Studio PC','11 s audio','','0.7 s'],['19:47','Claude Code','basalt-qwen4-35b','Studio PC','38,410 in, 1,120 out','84 tok/s','21.3 s'],['14:12','Paperless','gemma4:12b','Attic server','6,300 in, 240 out','44 tok/s','9.1 s']];
+const events=[['19:46','Model switch','Studio PC: qwen3.8:27b → basalt-qwen4-35b in 9.4 s'],['14:42','Shut down','Attic server: idle for 30 min'],['13:36','Woken','Attic server: request from Paperless, up after 38 s']];
+const moon='<svg viewBox="0 0 400 300" preserveAspectRatio="xMaxYMin slice"><g fill="#fff"><circle cx="210" cy="40" r="1.5"/><circle cx="262" cy="92" r="1.3"/><circle cx="305" cy="30" r="1.8"/><circle cx="385" cy="120" r="1.4"/></g><path d="M352 38a27 27 0 1 0 22 40 31 31 0 0 1-22-40" fill="#ffeec9"/><path d="M0 262q90-42 190-12t210-22v72H0z" fill="#17163480"/></svg>';
+const sun='<svg viewBox="0 0 400 300" preserveAspectRatio="xMaxYMin slice"><circle cx="350" cy="62" r="62" fill="#fff3d655"/><circle cx="350" cy="62" r="36" fill="#fff6df"/><path d="M0 262q90-42 190-12t210-22v72H0z" fill="#f6ab4f66"/></svg>';
+const dawn='<svg viewBox="0 0 400 300" preserveAspectRatio="xMaxYMin slice"><circle cx="330" cy="232" r="44" fill="#ffe2b0"/><path d="M0 262q90-42 190-12t210-22v72H0z" fill="#6b3f68"/></svg>';
+const head=(t,x='')=>`<div class="head"><h1>${t}</h1><div class="row">${x}</div></div>`;
+const sw=(on,l,a='')=>`<input type="checkbox" class="sw" ${on?'checked':''} aria-label="${esc(l)}" ${a}>`;
+const word={up:'Up',asleep:'Asleep',waking:'Waking up'};
+const hostCard=h=>`<article class="host ${h.state}">${h.state=='up'?sun:h.state=='waking'?dawn:moon}
+ <div><h2>${h.name}</h2><p class="m">${word[h.state]} · ${h.gpu}</p></div>
+ <div><p class="big">${h.state=='up'?(h.model||'No model in memory'):h.state=='waking'?'Starting the PC…':h.off?'Kept off':'Nothing in memory'}</p><p class="m">${h.state=='waking'?'Waiting requests are held':h.note}</p></div>
+ ${h.state=='up'?`<div class="meters">${[['GPU',h.util+'%',h.util],['VRAM',h.vram[0]+' GB',h.vram[0]/h.vram[1]*100],['Heat',h.temp+' °C',h.temp]].map(m=>`<div><span class="m">${m[0]}</span><b>${m[1]}</b><div class="bar"><i style="width:${m[2]}%"></i></div></div>`).join('')}</div>`:''}
+ <div class="foot stack" style="gap:12px"><p class="m">${h.off?'Requests do not wake it':h.timer?'Shuts down in '+h.timer+' h':h.foot}</p><div class="row">${h.state=='up'?`<button class="p" data-act="down" data-h="${h.id}">Shut down</button><button data-act="timer" data-h="${h.id}">Timer</button>`:`<button class="p" data-act="wake" data-h="${h.id}" ${h.state=='waking'?'disabled':''}>Wake</button><button data-act="off" data-h="${h.id}">${h.off?'Allow waking':'Keep off'}</button>`}</div></div></article>`;
+const tl=()=>`<div class="tl">${hosts.map(h=>`<span>${h.name}</span><div>${h.on.map(([a,b])=>`<i style="left:${a/24*100}%;width:${(b-a)/24*100}%" data-tip="${h.name} was on for ${(b-a).toFixed(1)} h"></i>`).join('')}<i style="left:85%;right:0;background:var(--soft)"></i></div>`).join('')}<span></span><p class="hrs"><span>0:00</span><span>6:00</span><span>12:00</span><span>18:00</span><span>24:00</span></p></div>`;
+const reqTable=r=>`<div class="list scroll" style="padding:0"><table style="border:0"><tr><th>Time<th>Program<th>Model<th>Host<th>Size<th class="n">Speed<th class="n">Took</tr>${r.map(x=>`<tr>${x.map((c,i)=>`<td${i>4?' class="n"':''}>${esc(c)}`).join('')}</tr>`).join('')}</table></div>`;
+const copy=t=>`<button data-copy="${esc(t)}">Copy</button>`;
+const pages={
+ Overview:()=>head('Good evening','<button data-go="Connect">Connect a program</button>')+`<div class="hosts">${hosts.map(hostCard).join('')}</div>
+  <section class="sec"><h2>Awake today</h2><div class="panel">${tl()}</div></section>
+  <section class="sec"><div class="row sp"><h2>Latest requests</h2><button class="t" data-go="History">All history</button></div>${reqTable(hist.slice(0,4))}</section>`,
+ Connect:()=>head('Connect a program')+`<div class="addr">${[['OpenAI-compatible programs',`http://${PROXY}:11434/v1`,'Open WebUI, n8n, most others'],['Ollama programs',`http://${PROXY}:11434`,'Home Assistant, Ollama apps'],['Anthropic-compatible programs',`http://${PROXY}:11434`,'Claude Code']].map(a=>`<div class="panel"><h3>${a[0]}</h3><code>${a[1]}</code><div class="row sp"><small>${a[2]}</small>${copy(a[1])}</div></div>`).join('')}</div>
+  <section class="sec"><div class="row sp"><h2>API keys</h2><button class="p" data-act="key">New key</button></div><div class="list"><div class="row sp"><div><h3>Only programs with a key</h3><small>Without one, a request is refused. Exceptions: 192.168.1.30</small></div>${sw(1,'Key required')}</div>${keys.map((k,i)=>`<div class="row sp"><div><h3>${esc(k.n)}</h3><small><code>${k.k}</code> · ${k.s} · used ${k.u}</small></div><div class="row"><button class="t" data-delkey="${i}">Delete</button>${sw(k.on,k.n)}</div></div>`).join('')}</div></section>
+  <section class="sec"><h2>Endpoints</h2><div class="tabs">${['All','OpenAI','Anthropic','Ollama','Speech','Proxy'].map(g=>`<button data-grp="${g}" aria-pressed="${g==grp}">${g}</button>`).join('')}</div><div class="list">${eps.filter(e=>grp=='All'||e[0]==grp).map(e=>`<details><summary><span class="meth">${e[1]}</span><code><b>${e[2]}</b></code><span class="m" style="flex:1 1 180px">${e[3]}</span><span class="tag">${e[5]?'Wakes a host':'Never wakes'}</span></summary><p class="m" style="margin-top:12px">Answered by: ${e[4]}</p><pre>curl http://${PROXY}:11434${e[2]} \\\n  -H "Authorization: Bearer YOUR_KEY"${e[6]?` \\\n  -d '${esc(e[6])}'`:''}</pre></details>`).join('')}</div></section>`,
+ Hosts:()=>head('Hosts','<button class="p" data-act="addhost">Add host</button>')+`<div class="stack">${hosts.map((h,i)=>`<div class="panel stack"><div class="row sp"><div><h2>${h.name}</h2><small>${word[h.state]} · ${h.gpu}</small></div><button data-toast="Host answers, SSH works, wake is set up">Test connection</button></div><div class="form"><label class="f">Name<input type="text" value="${h.name}"></label><label class="f">IP address<input type="text" value="${h.ip}"></label><label class="f">MAC address<input type="text" value="aa:bb:cc:dd:ee:0${i+1}"></label><label class="f">Sleep after (minutes)<input type="number" value="30"></label><label class="f">Order for shared models<select><option>${i+1}</option></select></label><label class="f">SSH user<input type="text" value="ai"></label></div><details><summary class="m">Advanced: ports, timeouts, separate idle time for background requests</summary><div class="form" style="margin-top:14px"><label class="f">Wake timeout (seconds)<input type="number" value="240"></label><label class="f">Background idle (minutes)<input type="number" value="5"></label><label class="f">Broadcast address<input type="text" value="192.168.1.255"></label></div></details><div class="row"><button class="p" data-toast="Saved">Save</button></div></div>`).join('')}</div>`,
+ Services:()=>head('Services','<button data-act="install">Install on a host</button>')+hosts.map(h=>`<section class="sec" style="margin-top:0;margin-bottom:30px"><h2>${h.name}</h2><div class="list">${services.filter(s=>s.h==h.name).map(s=>`<div class="row sp"><div style="flex:1 1 220px"><h3>${s.n}</h3><small>${s.d} · port ${s.p}</small></div><span class="tag ${s.s}">${s.t}</span><button class="t" data-toast="Here: address, warm-up, idle time, GPU sharing">Settings</button>${sw(s.on,s.n+' on '+h.name)}</div>`).join('')}</div></section>`).join('')+`<section class="sec"><h2>Sharing the GPU</h2><div class="list"><div class="row sp"><div><h3>Ollama and Basalt take turns</h3><small>One frees the card before the other loads. Running answers finish first.</small></div>${sw(1,'Take turns')}</div><div class="row sp"><div><h3>Warm up on a voice message</h3><small>Loads the chat model and the voice while the message is still being transcribed.</small></div>${sw(1,'Warm up')}</div></div></section>`,
+ Models:()=>head('Models','<button class="p" data-act="pull">Download model</button>')+`<div class="list">${models.map((m,i)=>`<div class="row sp"><div style="flex:1 1 240px"><h3>${m.n}</h3><small>${m.e} on ${m.h}</small></div><span style="width:80px" class="m">${m.g} GB</span><span style="width:130px" class="m">${m.c.toLocaleString('en')} context</span><span style="width:104px"><span class="tag ${m.l?'ok':''}">${m.l?'In memory':'On disk'}</span></span><button data-ctx="${i}">Context size</button></div>`).join('')}</div>
+  <section class="sec"><h2>Storage</h2><div class="list">${[['Studio PC','/data/models',412,1000],['Attic server','/srv/models',188,500]].map(d=>`<div class="row sp"><div style="flex:1 1 200px"><h3>${d[0]}</h3><small><code>${d[1]}</code></small></div><div style="flex:2 1 220px"><small>${d[2]} of ${d[3]} GB used</small><div class="bar"><i style="width:${d[2]/d[3]*100}%"></i></div></div><button data-toast="Choose another folder; the helper moves nothing without asking">Change folder</button></div>`).join('')}</div></section>`,
+ Performance:()=>head('Performance',`<div class="tabs">${['Today','7 days','30 days'].map(d=>`<button data-rng="${d}" aria-pressed="${d==rng}">${d}</button>`).join('')}</div>`)+`<div class="figs panel">${[['Answer speed','64 tok/s'],['First word after','0.4 s'],['Model switch','9.4 s'],['Waking a host','38 s'],['Requests',{Today:'214','7 days':'1,530','30 days':'6,120'}[rng]],['Power used',{Today:'2.1 kWh','7 days':'13 kWh','30 days':'52 kWh'}[rng]]].map(f=>`<div><small>${f[0]}</small><b>${f[1]}</b></div>`).join('')}</div>
+  <section class="sec"><div class="panel stack"><div class="row sp"><h2>Answer speed by model</h2><div class="lg">${series.map((s,i)=>`<span><i style="background:var(--s${i+1})"></i>${s.n}</span>`).join('')}</div></div><svg class="ch" id="speed" role="img" aria-label="Tokens per second per model over time"></svg><small>Tokens per second, average per step</small></div></section>
+  <section class="sec two"><div class="panel stack"><h2>Requests by program</h2>${[['Open WebUI',118],['Paperless',61],['Claude Code',35]].map(r=>`<div data-tip="${r[0]}: ${r[1]} requests"><div class="row sp"><span>${r[0]}</span><span>${r[1]}</span></div><div class="bar" style="height:12px"><i style="width:${r[1]/118*100}%"></i></div></div>`).join('')}</div><div class="panel stack"><h2>Where the waiting goes</h2>${[['Waking the PC',38],['Loading a large model',21],['Switching Ollama and Basalt',9.4],['Loading a small model',3.1]].map(r=>`<div data-tip="${r[0]}: ${r[1]} s on average"><div class="row sp"><span>${r[0]}</span><span>${r[1]} s</span></div><div class="bar" style="height:12px"><i style="width:${r[1]/38*100}%"></i></div></div>`).join('')}</div></section>`,
+ History:()=>head('History','<input type="text" id="q" placeholder="Search program, model, host" aria-label="Search" style="width:270px">')+`<div id="hrows">${reqTable(hist)}</div>
+  <section class="sec"><h2>Power and model changes</h2><div class="list">${events.map(e=>`<div class="row"><span class="m" style="width:52px">${e[0]}</span><b style="width:120px">${e[1]}</b><span style="flex:1 1 240px">${e[2]}</span></div>`).join('')}</div></section>
+  <section class="sec"><div class="list"><div class="row sp"><div style="flex:1 1 260px"><h3>Keep conversations</h3><small>Stores what people write and what the model answers, readable for you as admin. Off unless you switch it on.</small></div><input type="checkbox" class="sw" id="conv" ${conv?'checked':''} aria-label="Keep conversations"></div>${conv?'<div class="chat"><small>Open WebUI, 20:21, deleted after 30 days</small><p>What can I plant in October?</p><p>Garlic, broad beans and winter lettuce all go in now.</p></div>':''}</div></section>`,
+ Settings:()=>head('Settings')+`<div class="stack"><div class="panel stack"><h2>Idle and wake</h2><div class="form"><label class="f">Sleep after (minutes)<input type="number" value="30"></label><label class="f">After background requests<input type="number" value="5"></label><label class="f">Wake timeout (seconds)<input type="number" value="240"></label></div></div><div class="list"><div class="row sp"><div><h3>Programs may change models</h3><small>Allows download and delete on the inference port.</small></div>${sw(0,'Programs may change models')}</div><div class="row sp"><div><h3>Keep request history</h3><small>Deleted after 90 days.</small></div>${sw(1,'History')}</div><div class="row sp"><div><h3>Force one model</h3><small>Replace or refuse any other model a program asks for.</small></div><select style="width:150px" aria-label="Force one model"><option>Off<option>Replace<option>Refuse</select></div></div><div class="row"><button class="p" data-toast="Saved. Running answers are not interrupted.">Save</button><button data-toast="10 earlier versions are kept">Earlier versions</button></div></div>`};
+let page='Overview',grp='All',rng='Today',conv=false;
+const series=[{n:'basalt-qwen4-35b',v:[79,82,81,85,84,83,84]},{n:'qwen3.8:27b',v:[58,61,60,62,59,62,61]},{n:'gemma4:12b',v:[43,45,44,42,45,44,44]}];
+const logo='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#47467c"/><path d="M1 12a11 11 0 0 0 22 0z" fill="#ffc054"/></svg>';
+function draw(){
+ $('#nav').innerHTML=`<b>${logo}<span>wol-llm-proxy</span></b>`+Object.keys(pages).map(p=>`<a href="#${p}" ${p==page?'aria-current="page"':''}>${p}</a>`).join('')+'<button class="t end" id="theme">Light or dark</button>';
+ $('#main').innerHTML=pages[page]()+'<p class="m" style="margin-top:44px">Design draft with sample data. Nothing here controls a real PC.</p>';
+ if(page=='Performance')chart();
+}
+function chart(){
+ const s=$('#speed'),W=s.clientWidth,H=230,l=34,b=26,n=7,x=i=>l+i*(W-l-12)/(n-1),y=v=>H-b-v/100*(H-b-10);
+ const lab={Today:['8:00','10:00','12:00','14:00','16:00','18:00','20:00'],'7 days':['Sat','Sun','Mon','Tue','Wed','Thu','Fri'],'30 days':['3 Dec','8 Dec','13 Dec','18 Dec','23 Dec','28 Dec','1 Jan']}[rng];
+ s.innerHTML=[0,25,50,75,100].map(v=>`<line x1="${l}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${l-8}" y="${y(v)+4}" text-anchor="end">${v}</text>`).join('')+lab.map((t,i)=>W>520||i%2==0?`<text x="${x(i)}" y="${H-4}" text-anchor="${i==n-1?'end':i?'middle':'start'}">${t}</text>`:'').join('')+series.map((q,k)=>`<path d="M${q.v.map((v,i)=>x(i)+' '+y(v)).join('L')}" fill="none" stroke="var(--s${k+1})" stroke-width="2" stroke-linejoin="round"/><circle cx="${x(n-1)}" cy="${y(q.v[n-1])}" r="5" fill="var(--s${k+1})" stroke="var(--panel)" stroke-width="2"/>`).join('')+`<line id="cur" y1="10" y2="${H-b}" stroke="var(--mute)" visibility="hidden"/>`;
+ s.onpointermove=e=>{const r=s.getBoundingClientRect(),i=Math.max(0,Math.min(n-1,Math.round((e.clientX-r.left-l)/((W-l-12)/(n-1))))),c=$('#cur');c.setAttribute('x1',x(i));c.setAttribute('x2',x(i));c.setAttribute('visibility','visible');tip(e,lab[i]+'\n'+series.map(q=>q.n+': '+q.v[i]+' tok/s').join('\n'))};
+ s.onpointerleave=()=>{$('#cur').setAttribute('visibility','hidden');$('#tip').style.display='none'};
+}
+function tip(e,t){const d=$('#tip');d.textContent=t;d.style.whiteSpace='pre';d.style.display='block';d.style.left=Math.min(e.clientX+14,innerWidth-d.offsetWidth-8)+'px';d.style.top=e.clientY+14+'px'}
+let tt;function toast(t){const d=$('#toast');d.textContent=t;d.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>d.classList.remove('on'),2600)}
+function ask(html){$('#dlg').innerHTML=`<form method="dialog" class="stack">${html}</form>`;$('#dlg').showModal()}
+const cancel='<button value="no">Cancel</button>',hostOpts=hosts.map(h=>`<option>${h.name}`).join('');
+const acts={
+ wake(h){h.state='waking';draw();setTimeout(()=>{Object.assign(h,{state:'up',off:false,model:'',note:'Just woken by you',util:2,vram:[.6,h.vram[1]],temp:38,foot:'Woken by you: stays on until you shut it down'});draw()},3500)},
+ down(h){ask(`<h2>Shut down ${h.name}?</h2><p>${h.util>20?'Open WebUI is getting an answer right now. Shutting down cuts it off.':'No request is running.'}</p><div class="row"><button class="p" value="yes">Shut down</button>${cancel}</div>`);$('#dlg').onclose=()=>{if($('#dlg').returnValue=='yes'){Object.assign(h,{state:'asleep',model:'',util:0,note:'Shut down by you',foot:'Wakes on the next request, about 38 s'});draw()}}},
+ timer(h){ask(`<h2>Shut down ${h.name} later</h2><label class="f">In how many hours<input type="number" id="hrs" value="2" min="1" max="48"></label><div class="row"><button class="p" value="yes">Set timer</button>${cancel}</div>`);$('#dlg').onclose=()=>{if($('#dlg').returnValue=='yes'){h.timer=+$('#hrs').value;draw()}}},
+ off(h){h.off=!h.off;draw();toast(h.off?h.name+' stays off until you wake it':h.name+' wakes on the next request')},
+ key(){ask(`<h2>New API key</h2><label class="f">Which program is it for?<input type="text" id="kn" placeholder="Home Assistant"></label><label class="f">May use<select id="ks"><option>All services<option>Ollama<option>Speaches, Qwen3-TTS</select></label><div class="row"><button class="p" value="yes">Create key</button>${cancel}</div>`);$('#dlg').onclose=()=>{if($('#dlg').returnValue!='yes')return;const k='wlp_sample_'+Math.random().toString(36).slice(2,14);keys.push({n:$('#kn').value||'New program',k:k.slice(0,8)+'…'+k.slice(-4),s:$('#ks').value,u:'never',on:1});draw();$('#dlg').onclose=null;ask(`<h2>Copy the key now</h2><p>It is shown only this once.</p><pre style="margin:0">${k}</pre><div class="row"><button type="button" class="p" data-copy="${k}">Copy</button><button>Done</button></div>`)}},
+ pull(){ask(`<h2>Download a model</h2><label class="f">Model<input type="text" value="gemma4:12b"></label><div class="form"><label class="f">Engine<select><option>Ollama<option>Basalt<option>Strata</select></label><label class="f">Host<select>${hostOpts}</select></label></div><label class="f">Context size<select><option>Model default<option>65,536 tokens<option>131,072 tokens</select></label><small>7.2 GB. 588 GB free in /data/models</small><div class="row"><button class="p" value="yes">Download</button>${cancel}</div>`);$('#dlg').onclose=()=>{if($('#dlg').returnValue=='yes')toast('Download started, the host stays awake for it')}},
+ install(){ask(`<h2>Install on a host</h2><div class="form"><label class="f">Service<select><option>Speaches<option>Qwen3-TTS<option>docling<option>Basalt<option>Strata<option>Host helper</select></label><label class="f">Host<select>${hostOpts}</select></label></div><p class="m">Needs an NVIDIA driver and about 8 GB of disk. Run this on the host:</p><pre style="margin:0">curl -fsS http://${PROXY}:8484/install/speaches | sudo sh</pre><div class="row"><button type="button" class="p" data-toast="Speaches answers on port 8000">Check</button><button>Close</button></div>`);$('#dlg').onclose=null},
+ addhost(){ask(`<h2>Add a host</h2><div class="form"><label class="f">Name<input type="text" placeholder="Office PC"></label><label class="f">IP address<input type="text" placeholder="192.168.1.22"></label></div><label class="f">MAC address, only needed for waking<input type="text" placeholder="aa:bb:cc:dd:ee:ff"></label><div class="row"><button class="p" value="yes">Find services</button>${cancel}</div>`);$('#dlg').onclose=()=>{if($('#dlg').returnValue=='yes')toast('Found Ollama with 6 models')}}};
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.act)acts[d.act](hosts.find(h=>h.id==d.h));else if(d.go)location.hash=d.go;else if(d.grp){grp=d.grp;draw()}else if(d.rng){rng=d.rng;draw()}
+ else if(d.copy){navigator.clipboard?.writeText(d.copy);toast('Copied')}else if(d.toast)toast(d.toast);
+ else if(d.delkey){const k=keys[d.delkey];ask(`<h2>Delete the key of ${esc(k.n)}?</h2><p>The program is refused from then on.</p><div class="row"><button class="p" value="yes">Delete</button>${cancel}</div>`);$('#dlg').onclose=()=>{if($('#dlg').returnValue=='yes'){keys.splice(d.delkey,1);draw()}}}
+ else if(d.ctx){const m=models[d.ctx],o=[8192,32768,65536,131072,262144].filter(c=>c<=m.max);ask(`<h2>Context size of ${m.n}</h2><label class="f">Tokens<select id="cx">${o.map(c=>`<option value="${c}" ${c==m.c?'selected':''}>${c.toLocaleString('en')}`).join('')}</select></label><p class="m">This model allows up to ${m.max.toLocaleString('en')}. More context needs more VRAM.${m.e=='Ollama'?' The model is not downloaded again.':' The service restarts once.'}</p><div class="row"><button class="p" value="yes">Save</button>${cancel}</div>`);$('#dlg').onclose=()=>{if($('#dlg').returnValue=='yes'){m.c=+$('#cx').value;draw();toast('Saved')}}}
+ else if(b.id=='theme'){const r=document.documentElement,dark=r.dataset.theme?r.dataset.theme=='dark':matchMedia('(prefers-color-scheme:dark)').matches;r.dataset.theme=dark?'light':'dark'}});
+document.addEventListener('change',e=>{if(e.target.id=='conv'){conv=e.target.checked;draw()}});
+document.addEventListener('input',e=>{if(e.target.id=='q'){const q=e.target.value.toLowerCase();$('#hrows').innerHTML=reqTable(hist.filter(r=>r.join(' ').toLowerCase().includes(q)))}});
+document.addEventListener('pointerover',e=>{const t=e.target.closest('[data-tip]');if(t)tip(e,t.dataset.tip);else if(!e.target.closest('#speed'))$('#tip').style.display='none'});
+const route=()=>{const p=location.hash.slice(1);page=pages[p]?p:'Overview';draw();scrollTo(0,0)};
+addEventListener('hashchange',route);addEventListener('resize',()=>{if(page=='Performance')chart()});route();
+}</script>
+</body>
+</html>
