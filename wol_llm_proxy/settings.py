@@ -9,13 +9,14 @@ import copy
 import hashlib
 import os
 import shutil
+from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
 
 from . import config
-from .config import Config
+from .config import DEFAULT_HOST, Config, PowerConfig
 
 #: Stands for a secret in what the UI gets; sent back, it means "unchanged".
 HIDDEN = "__hidden__"
@@ -56,6 +57,22 @@ def needs_restart(old: Config, new: Config) -> bool:
     return fixed(old) != fixed(new)
 
 
+def several_hosts(data: dict) -> dict:
+    """A config with a single `host:` in the form with `hosts:`. Its name keeps
+    the power state where it is."""
+    data = copy.deepcopy(data)
+    single = data.pop("host", None)
+    if single:
+        data["hosts"] = {DEFAULT_HOST: single}
+    for key in ("hosts", "upstreams"):
+        data[key] = data.get(key) or {}
+    first = next(iter(data["hosts"]), None)
+    for u in data["upstreams"].values():
+        if first and isinstance(u, dict):
+            u.setdefault("host", first)
+    return data
+
+
 class Settings:
     def __init__(self, path: str | Path, reserved_port: int | None = None):
         self.path = Path(path)
@@ -72,7 +89,11 @@ class Settings:
 
     def read(self) -> dict:
         data, revision = self._read()
-        return {"settings": _hide(data), "revision": revision, "writable": self.writable()}
+        data = several_hosts(data)
+        ssh = Path(data.get("state_dir") or Config(hosts={}, upstreams={}).state_dir) / ".ssh"
+        return {"settings": _hide(data), "revision": revision, "writable": self.writable(), "defaults": {
+            "power": asdict(PowerConfig()), "host": {"ssh_key": str(ssh / "id_ed25519"),
+                                                     "known_hosts": str(ssh / "known_hosts")}}}
 
     def save(self, data: dict, revision: str) -> Config:
         """Check and write. ValueError: not valid; nothing was written."""
@@ -81,7 +102,7 @@ class Settings:
             raise Conflict
         if not isinstance(data, dict):
             raise ValueError("settings must be an object")
-        data = _reveal(data, old)
+        data = _reveal(data, several_hosts(old))
         try:
             cfg = config.from_dict(copy.deepcopy(data))
         except (TypeError, AttributeError, KeyError) as exc:

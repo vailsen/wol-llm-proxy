@@ -7,7 +7,10 @@
 #   KEY      add the proxy's public key to ~$SSH_USER/.ssh/authorized_keys (restricted to the proxy's IP)
 #   SUDOERS  install gpu-host/sudoers-wol-llm-proxy as /etc/sudoers.d/wol-llm-proxy (validated by visudo)
 #   WOL      make Wake-on-LAN (magic packet) persistent on the wired NetworkManager connection
-#   FIREWALL ufw: allow the proxy to reach Ollama (11434), Speaches (8000) and the TTS port (8880)
+#   FIREWALL ufw: allow the proxy to reach the services' ports
+#
+# UNITS  services the proxy may start and stop (default: all it knows)
+# PORTS  ports for the firewall rule
 #
 # Optional: WITH_SPEACHES=1 UV_BIN=$(command -v uv) also installs Speaches as
 #   speaches.service (gpu-host/speaches/install-speaches.sh)
@@ -16,6 +19,8 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+UNITS="${UNITS-ollama.service speaches.service qwen3-tts.service basalt.service docling.service}"
+PORTS="${PORTS-11434 8000 8880 8090 5001}"
 SSH_USER="${SSH_USER:-${SUDO_USER:-}}"   # the user the proxy logs in as
 PROXY_IP="${PROXY_IP:?set PROXY_IP to the address of the proxy}"
 IFACE="${IFACE:-$(ip route show default | awk '{print $5; exit}')}"   # the wired interface
@@ -40,7 +45,15 @@ fi
 
 if [ -z "${SKIP_SUDOERS:-}" ]; then
   tmp="$(mktemp)"
-  sed "s/^youruser /$SSH_USER /" "$HERE/sudoers-wol-llm-proxy" > "$tmp"
+  {
+    echo "# /etc/sudoers.d/wol-llm-proxy, written by setup-gpu-host.sh"
+    echo "# Lets the proxy's SSH user shut the host down and start/stop these services, nothing else."
+    echo "$SSH_USER ALL=(root) NOPASSWD: $(command -v shutdown)"
+    for unit in $UNITS; do
+      [[ "$unit" =~ ^[A-Za-z0-9@._-]+$ ]] || { echo "not a unit name: $unit" >&2; exit 1; }
+      echo "$SSH_USER ALL=(root) NOPASSWD: /usr/bin/systemctl start $unit, /usr/bin/systemctl stop $unit"
+    done
+  } > "$tmp"
   visudo -cf "$tmp" >/dev/null
   install -m 0440 -o root -g root "$tmp" /etc/sudoers.d/wol-llm-proxy
   rm -f "$tmp"
@@ -48,22 +61,40 @@ if [ -z "${SKIP_SUDOERS:-}" ]; then
 fi
 
 if [ -z "${SKIP_WOL:-}" ]; then
-  conn="$(nmcli -t -f NAME,DEVICE c show --active | awk -F: -v d="$IFACE" '$2==d{print $1}')"
+  conn=""
+  command -v nmcli >/dev/null && conn="$(nmcli -t -f NAME,DEVICE c show --active | awk -F: -v d="$IFACE" '$2==d{print $1}' || true)"
   if [ -n "$conn" ]; then
     nmcli c modify "$conn" 802-3-ethernet.wake-on-lan magic
     echo "[wol] '$conn' wake-on-lan = $(nmcli -g 802-3-ethernet.wake-on-lan c show "$conn") (applies from the next activation/boot)"
     command -v ethtool >/dev/null && ethtool -s "$IFACE" wol g && ethtool "$IFACE" | grep -i 'wake-on' || true
+  elif command -v ethtool >/dev/null; then
+    # No NetworkManager (Debian/Ubuntu servers): switch it on at every boot.
+    cat > /etc/systemd/system/wake-on-lan.service <<UNIT
+[Unit]
+Description=Wake-on-LAN on $IFACE (wol-llm-proxy)
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=$(command -v ethtool) -s $IFACE wol g
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+    systemctl daemon-reload
+    systemctl enable --now wake-on-lan.service
+    ethtool "$IFACE" | grep -i 'wake-on' || true
   else
-    echo "[wol] no active connection on $IFACE — skipped" >&2
+    echo "[wol] install ethtool and run this again" >&2
   fi
   echo "[wol] BIOS: enable 'Wake on LAN/PCIe', disable ErP / deep sleep (manual)"
 fi
 
 if [ -z "${SKIP_FIREWALL:-}" ] && command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
-  for port in 11434 8000 8880; do
+  for port in $PORTS; do
     ufw allow from "$PROXY_IP" to any port "$port" proto tcp comment "wol-llm-proxy" >/dev/null
   done
-  echo "[firewall] ufw: 11434, 8000, 8880 allowed from $PROXY_IP"
+  echo "[firewall] ufw: $PORTS allowed from $PROXY_IP"
 fi
 
 if [ -n "${WITH_SPEACHES:-}" ]; then

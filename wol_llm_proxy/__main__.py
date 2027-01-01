@@ -76,13 +76,17 @@ def main() -> None:
         app, host=cfg.listen_host, port=p, log_level=args.log_level, access_log=False,
         timeout_keep_alive=75, lifespan="on" if i == 0 else "off")) for i, p in enumerate(ports)]
 
+    def restart() -> None:
+        """Ends the program; Docker or systemd starts it again."""
+        servers[0].should_exit = True
+
     auth = Auth.from_env(cfg.state_dir)
     if auth:
         port = int(os.environ.get("WOL_ADMIN_PORT") or ADMIN_PORT)
         if port in ports:
             sys.exit(f"WOL_ADMIN_PORT {port} is already used by the proxy")
         servers.append(uvicorn.Server(uvicorn.Config(
-            create_admin_app(core, auth, Settings(path, reserved_port=port)), host=os.environ.get("WOL_ADMIN_HOST") or "0.0.0.0",
+            create_admin_app(core, auth, Settings(path, reserved_port=port), port, restart), host=os.environ.get("WOL_ADMIN_HOST") or "0.0.0.0",
             port=port, log_level=args.log_level, access_log=False, lifespan="off")))
         log.info("web UI on port %d", port)
     else:

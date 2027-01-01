@@ -24,7 +24,7 @@ build-backend = "setuptools.build_meta"
 packages = ["wol_llm_proxy"]
 
 [tool.setuptools.package-data]
-wol_llm_proxy = ["web/**/*"]
+wol_llm_proxy = ["web/**/*", "gpu_host/*", "gpu_host/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

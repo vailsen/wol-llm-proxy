@@ -30,7 +30,27 @@ to Ollama or an OpenAI-compatible server, for example Open WebUI.
 
 The examples use `192.168.1.10` for the proxy and `192.168.1.20` for the GPU PC.
 
-## Setup
+## Setup with Docker and web UI
+
+On a Linux machine that is always on (not the GPU PC itself):
+
+```bash
+git clone https://github.com/vailsen/wol-llm-proxy.git && cd wol-llm-proxy
+cp .env.example .env
+docker compose build
+docker compose run --rm wol-llm-proxy hash-password   # put the printed line into .env
+docker compose up -d
+```
+
+Open `http://<this machine>:8484`, log in and add your GPU PC while it is switched on: the
+proxy finds its services. **Set up access** gives you one command to run on the GPU PC, so
+that the proxy may shut it down; **Services** has such commands for speech and documents too.
+**Connect** shows the address for your programs and makes their API keys.
+
+A `config.yaml` from an older setup works unchanged: copy it, together with `.ssh` and
+`state.json`, into the volume `wol-llm-proxy` before the first start.
+
+## Setup without Docker
 
 ### 1. Prepare the GPU PC
 

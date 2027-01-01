@@ -1,0 +1,94 @@
+<script>
+  import Dialog from '../Dialog.svelte'
+  import Switch from '../Switch.svelte'
+  import { api, app, copy, lines, save, titleOf, toast } from '../state.svelte.js'
+  let info = $state(null), keys = $state([]), group = $state('All'), dialog = $state(null)
+  let name = $state(''), services = $state([]), error = $state(''), trusted = $state('')
+  const required = $derived(!!app.settings.access?.require_api_key)
+  const known = $derived(Object.entries(app.settings.upstreams).filter(([, u]) => u.enabled !== false).map(([n]) => n))
+  const hint = { 'OpenAI-compatible programs': 'Most programs', 'Ollama programs': 'Programs that ask for an Ollama address', 'Anthropic-compatible programs': 'Claude Code and others' }
+  const load = async () => { [info, { keys }] = await Promise.all([api('connect'), api('keys')]) }
+  load().catch((e) => toast(e.message))
+  const groups = $derived(['All', ...new Set(info?.endpoints.map((e) => e.group))])
+  const used = (t) => (t ? 'used ' + new Date(t * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'never used')
+  const model = $derived(app.overview.hosts.flatMap((h) => h.loaded)[0]?.model || 'MODEL')
+  const example = (e) => `curl ${info.addresses[1].url}${e.path}` + (e.method !== 'GET' ? ` \\\n  -X ${e.method}` : '') +
+    (e.path === '/proxy/status' ? '' : ` \\\n  -H "Authorization: Bearer ${e.group === 'Proxy' ? 'CONTROL_TOKEN' : 'YOUR_KEY'}"`) +
+    (e.path === '/v1/audio/transcriptions' ? ` \\\n  -F file=@audio.wav -F model=MODEL` : '') +
+    (e.example ? ` \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify(e.example).replace('MODEL', model)}'` : '')
+  function start() { name = ''; services = []; error = ''; dialog = { kind: 'new' } }
+  async function create(ev) {
+    ev.preventDefault()
+    try {
+      const made = await api('keys', 'POST', { name, services: $state.snapshot(services) })
+      dialog = { kind: 'show', key: made.key }
+      await load()
+    } catch (e) { error = e.message }
+  }
+  async function remove(k) { try { await api(`keys/${k.id}`, 'DELETE'); await load() } catch (e) { toast(e.message) } dialog = null }
+  async function saveTrusted() {
+    try { await save((s) => { s.access = { ...s.access, trusted: lines(trusted) } }); dialog = null } catch (e) { error = e.message }
+  }
+</script>
+
+<div class="head"><h1>Connect a program</h1></div>
+{#if info}
+  <div class="addr">{#each info.addresses as a}
+    <div class="panel"><h3>{hint[a.for] ? a.for : titleOf(a.for)}</h3><code>{a.url}</code><div class="row sp"><small>{hint[a.for] ?? 'A port of its own'}</small><button onclick={() => copy(a.url)}>Copy</button></div></div>
+  {/each}</div>
+
+  <section class="sec">
+    <div class="row sp"><h2>API keys</h2><button class="p" onclick={start}>New key</button></div>
+    <div class="list">
+      <div class="row sp"><div class="grow"><h3>Only programs with a key</h3><small>{required ? 'Requests without a key are refused.' : 'Off: every program in your network can use the proxy.'}
+        {#if app.settings.access?.trusted?.length}Without a key: {app.settings.access.trusted.join(', ')}.{/if}</small></div>
+        <button class="t" onclick={() => { trusted = (app.settings.access?.trusted ?? []).join('\n'); error = ''; dialog = { kind: 'trusted' } }}>Exceptions</button>
+        <Switch on={required} label="Only programs with a key" change={(on) => save((s) => { s.access = { ...s.access, require_api_key: on } })} /></div>
+      {#each keys as k (k.id)}
+        <div class="row sp"><div class="grow"><h3>{k.name}</h3><small><code>{k.hint}</code> · {k.services.length ? k.services.map(titleOf).join(', ') : 'All services'} · {used(k.last_used)}</small></div>
+          <button class="t" onclick={() => (dialog = { kind: 'delete', k })}>Delete</button>
+          <Switch on={k.enabled} label={k.name} change={async (on) => { await api(`keys/${k.id}`, 'PATCH', { enabled: on }); await load() }} /></div>
+      {/each}
+    </div>
+  </section>
+
+  <section class="sec"><h2>Endpoints</h2>
+    <div class="tabs">{#each groups as g}<button aria-pressed={g === group} onclick={() => (group = g)}>{g}</button>{/each}</div>
+    <div class="list">{#each info.endpoints.filter((e) => group === 'All' || e.group === group) as e (e.path)}
+      <details>
+        <summary><span class="meth">{e.method}</span><code><b>{e.path}</b></code><span class="m grow">{e.text}</span><span class="tag">{!e.available ? 'No service for it' : e.wakes ? 'Wakes a host' : 'Never wakes'}</span></summary>
+        {#if e.services.length}<p class="m" style="margin-top:12px">Answered by: {e.services.map(titleOf).join(', ')}</p>{/if}
+        <pre>{example(e)}</pre><button style="margin-top:10px" onclick={() => copy(example(e))}>Copy</button>
+      </details>
+    {/each}</div>
+  </section>
+{/if}
+
+{#if dialog?.kind === 'new'}
+  <Dialog title="New API key" close={() => { if (dialog?.kind === 'new') dialog = null }}>
+    <form class="stack" onsubmit={create}>
+      <label class="f">Which program is it for?<input type="text" bind:value={name} placeholder="Home Assistant" maxlength="60" required /></label>
+      <fieldset><legend>May use</legend><p class="m">Nothing ticked means every service.</p>
+        <div class="checks">{#each known as n}<label><input type="checkbox" value={n} bind:group={services} />{titleOf(n)}</label>{/each}</div></fieldset>
+      {#if error}<p class="err">{error}</p>{/if}
+      <div class="row"><button class="p">Create key</button><button type="button" onclick={() => (dialog = null)}>Cancel</button></div>
+    </form>
+  </Dialog>
+{:else if dialog?.kind === 'show'}
+  <Dialog title="Copy the key now" close={() => (dialog = null)}>
+    <p>It is shown only this once.</p><pre style="margin:0">{dialog.key}</pre>
+    <div class="row"><button class="p" onclick={() => copy(dialog.key)}>Copy</button><button onclick={() => (dialog = null)}>Done</button></div>
+  </Dialog>
+{:else if dialog?.kind === 'delete'}
+  <Dialog title="Delete the key of {dialog.k.name}?" close={() => (dialog = null)}>
+    <p>A program that uses it loses this key for good.</p>
+    <div class="row"><button class="p" onclick={() => remove(dialog.k)}>Delete</button><button onclick={() => (dialog = null)}>Cancel</button></div>
+  </Dialog>
+{:else if dialog?.kind === 'trusted'}
+  <Dialog title="Programs without a key" close={() => (dialog = null)}>
+    <label class="f">Addresses or networks, one per line<textarea rows="4" bind:value={trusted} placeholder="192.168.1.30"></textarea>
+      <small class="m">For programs that cannot send a key. Everyone at these addresses gets in.</small></label>
+    {#if error}<p class="err">{error}</p>{/if}
+    <div class="row"><button class="p" onclick={saveTrusted}>Save</button><button onclick={() => (dialog = null)}>Cancel</button></div>
+  </Dialog>
+{/if}

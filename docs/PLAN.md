@@ -9,6 +9,12 @@ All work happens on a branch. `main` stays as it is until the end, because auto-
 - Linux hosts get everything. Windows hosts get proxying and wake only, marked experimental.
 - Wake, shutdown and service control on Linux stay on SSH. Model files and metrics go through a new optional host helper.
 
+## Progress
+- Done: steps 1 to 5, and step 6 for access/wake-up, Speaches, Qwen3-TTS, docling and Basalt.
+- The access installer was tried in containers of Debian 13, Ubuntu 24.04, Fedora and Arch (key and sudo rule, not Wake-on-LAN).
+- Open in step 6: an installer for Strata and the host helper; trying the service installers on Debian, Ubuntu and Fedora.
+- Next: steps 7 to 12.
+
 ## Steps
 1. **Multi-host core.** Split `app.py` into routing, VRAM, warm-up and listings. Each host gets its own power state, idle timer, VRAM owner and services. Old `config.yaml` still loads as one host.
 2. **Strata and blocks.** Add Strata (routed by name, freed with `POST /unload`). Block `/api/pull` and `/api/delete` on the open inference port by default, with a switch.

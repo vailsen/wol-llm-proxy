@@ -11,12 +11,13 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import connect
+from . import admin_hosts, connect
 from .auth import SESSION_S, Auth
 from .control import host_status
 from .core import Core
 from .http import error, json_body
 from .listings import Listings
+from .presets import PRESETS, preset_of
 from .settings import Conflict, Settings, needs_restart
 
 log = logging.getLogger("wol_llm_proxy.admin")
@@ -34,7 +35,7 @@ HEADERS = {
 }
 
 
-def create_admin_app(core: Core, auth: Auth, settings: Settings) -> FastAPI:
+def create_admin_app(core: Core, auth: Auth, settings: Settings, port: int = 8484, restart=None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     listings = Listings(core)
     #: The config the ports were opened with.
@@ -103,14 +104,33 @@ def create_admin_app(core: Core, auth: Auth, settings: Settings) -> FastAPI:
     @app.get("/api/overview")
     async def overview():
         names = list(core.hosts)
-        states, loaded = await asyncio.gather(
-            asyncio.gather(*(host_status(core.hosts[n]) for n in names)), listings.loaded())
+        states, loaded, usage = await asyncio.gather(
+            asyncio.gather(*(host_status(core.hosts[n]) for n in names)), listings.loaded(),
+            asyncio.gather(*(admin_hosts.usage(core.hosts[n]) for n in names)))
         return {"hosts": [{
             **s, "name": n, "label": core.cfg.hosts[n].label or n, "address": core.cfg.hosts[n].address,
+            "usage": use,
             "can_wake": bool(core.cfg.hosts[n].mac), "can_shut_down": bool(core.cfg.hosts[n].ssh_user),
             "loaded": [{"model": m, "upstream": x["upstream"], "asleep": x["asleep"]}
                        for m, x in loaded.items() if x["host"] == n],
-        } for n, s in zip(names, states)], "restart_needed": needs_restart(started, core.cfg)}
+        } for n, s, use in zip(names, states, usage)], "restart_needed": needs_restart(started, core.cfg)}
+
+    @app.get("/api/presets")
+    async def presets():
+        return {"presets": PRESETS, "of": {n: preset_of(n) for n in core.cfg.upstreams}}
+
+    @app.post("/api/restart")
+    async def restart_when_idle():
+        """For settings that count from the start only. Answers finish first."""
+        if not restart:
+            return error(501, "restart the proxy by hand")
+
+        async def later():
+            while core.inflight:
+                await asyncio.sleep(1)
+            restart()
+        core.spawn(later())
+        return {"ok": True, "waiting_for": core.inflight}
 
     @app.get("/api/settings")
     async def read_settings():
@@ -136,6 +156,8 @@ def create_admin_app(core: Core, auth: Auth, settings: Settings) -> FastAPI:
     @app.get("/api/connect")
     async def connect_info(request: Request):
         return connect.describe(core.cfg, request.url.hostname or core.cfg.listen_host)
+
+    admin_hosts.add_routes(app, core, port)
 
     # ── API keys of the clients ─────────────────────────────────────────
 
