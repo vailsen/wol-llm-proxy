@@ -25,7 +25,9 @@
   nothing on the internet (it downloads nothing at run time). Tailscale clients are not let in.
 - `"lazy": true`: nothing is loaded until the first request, so enabling it at boot costs nothing.
 - `idle-sleep` frees the VRAM after 5 min idle (experts stay in RAM, wakes in seconds);
-  the proxy stops the unit after 30 min unused.
+  `idle-unload` frees the RAM too after 30 min. The server itself stays up and keeps answering
+  status and model-list requests. Coming from an older setup: add `"idle-unload": 1800` to each
+  model in `/etc/basalt/basalt_config.json` and remove `idle_stop_minutes` from the proxy's config.
 - `min-free-vram-mib`: a request that reaches Basalt directly while Ollama holds the card gets a
   503 instead of a model squeezed half into RAM.
 

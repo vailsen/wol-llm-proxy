@@ -8,6 +8,7 @@
       "kv": "int8",
       "max-context": 131072,
       "idle-sleep": 300,
+      "idle-unload": 1800,
       "min-free-vram-mib": 24000
     },
     {
@@ -17,6 +18,7 @@
       "kv": "int8",
       "max-context": 131072,
       "idle-sleep": 300,
+      "idle-unload": 1800,
       "min-free-vram-mib": 24000
     },
     {
@@ -26,6 +28,7 @@
       "kv": "int8",
       "max-context": 131072,
       "idle-sleep": 300,
+      "idle-unload": 1800,
       "min-free-vram-mib": 28000
     }
   ],

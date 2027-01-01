@@ -110,6 +110,12 @@ class PowerManager:
         #: Since when the host has not answered after an accepted shutdown.
         self._silent_since: datetime | None = None
 
+    def reconfigure(self, cfg: Config) -> None:
+        """Use new settings; what is known about the host stays."""
+        if cfg.host.address != self.cfg.host.address:
+            self._probe = None
+        self.cfg = cfg
+
     # ── state ────────────────────────────────────────────────────────────
 
     def state(self) -> dict:
@@ -127,6 +133,7 @@ class PowerManager:
             "last_shutdown_reason": d.get("last_shutdown_reason", ""),
             "shutdown_at": parse_dt(d.get("shutdown_at")),
             "holds": d.get("holds", {}),
+            "keep_off": bool(d.get("keep_off")),
             "service_last_used": d.get("service_last_used", {}),
             "service_stopped": d.get("service_stopped", {}),
         }
@@ -150,9 +157,14 @@ class PowerManager:
         """The host belongs to a person now: no idle shutdown."""
         self.store.update(wol_active=False, shutdown_retry_at=None)
 
+    def set_keep_off(self, on: bool) -> None:
+        """Requests do not wake the host until a person wakes it or clears this."""
+        self.store.update(keep_off=on)
+
     async def manual_wake(self, by: str = "", hours: float | None = None) -> str:
+        self.set_keep_off(False)
         result = await self.ensure_awake(DEFAULT, why="manual wake (/proxy/wake)", by=by)
-        if result != "timeout":
+        if result in ("up", "woken"):
             self.adopt()
             if hours:
                 self.set_timer(utcnow() + timedelta(hours=hours), by)
@@ -290,7 +302,8 @@ class PowerManager:
 
     async def ensure_awake(self, profile: str = DEFAULT, why: str = "a request", by: str = "") -> str:
         """Make sure the host answers, waking it if it does not. Single-flight:
-        concurrent callers share one wake. Returns "up" | "woken" | "timeout"."""
+        concurrent callers share one wake. Returns "up" | "woken" | "timeout",
+        or "kept_off" | "no_mac" for a host that is off and may or can not be woken."""
         async with self._wake_lock:
             if self._wake_task is None or self._wake_task.done():
                 self._wake_task = asyncio.create_task(self._wake(profile, why, by))
@@ -323,6 +336,10 @@ class PowerManager:
                 return "up"
         if await self.host_reachable():
             return "up"
+        if self.state()["keep_off"]:
+            return "kept_off"
+        if not h.mac:
+            return "no_mac"
         broadcast = self.cfg.broadcast()
         wol.send_magic_packet(h.mac, broadcast, h.wol_port)
         self.on_wol(profile)

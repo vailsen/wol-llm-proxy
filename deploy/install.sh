@@ -12,7 +12,7 @@ USER_=wol-llm-proxy
 
 id "$USER_" >/dev/null 2>&1 || useradd --system --home-dir "$STATE" --shell /usr/sbin/nologin "$USER_"
 install -d -o "$USER_" -g "$USER_" -m 0750 "$STATE" "$STATE/.ssh"
-install -d -o root -g "$USER_" -m 0750 "$ETC"
+install -d -o root -g "$USER_" -m 0770 "$ETC"   # the web UI replaces config.yaml here
 install -d -m 0755 "$APP"
 
 # Code
@@ -31,7 +31,7 @@ if [ ! -f "$ETC/config.yaml" ]; then
   fresh=1
 fi
 chown root:"$USER_" "$ETC/config.yaml"
-chmod 0640 "$ETC/config.yaml"
+chmod 0660 "$ETC/config.yaml"
 
 # SSH key for the shutdown / systemctl calls on the GPU host
 if [ ! -f "$STATE/.ssh/id_ed25519" ]; then

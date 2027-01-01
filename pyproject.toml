@@ -23,5 +23,8 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools]
 packages = ["wol_llm_proxy"]
 
+[tool.setuptools.package-data]
+wol_llm_proxy = ["web/**/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

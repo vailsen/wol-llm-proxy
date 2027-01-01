@@ -20,6 +20,7 @@ if [ ! -f /etc/basalt/api-key ]; then
 fi
 fill "$here/basalt.service" | install -m 0644 /dev/stdin /etc/systemd/system/basalt.service
 systemctl daemon-reload
+systemctl enable basalt.service   # "lazy": holds no model until the first request
 if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
   ufw allow from "$LAN" to any port 8090 proto tcp comment basalt
 fi

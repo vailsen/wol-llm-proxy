@@ -8,6 +8,8 @@ Type=simple
 User=wol-llm-proxy
 Group=wol-llm-proxy
 Environment=HOME=/var/lib/wol-llm-proxy
+# Login of the web UI (optional): WOL_ADMIN_USER, WOL_ADMIN_PASSWORD_HASH
+EnvironmentFile=-/etc/wol-llm-proxy/admin.env
 ExecStart=/opt/wol-llm-proxy/venv/bin/python -m wol_llm_proxy --config /etc/wol-llm-proxy/config.yaml
 Restart=always
 RestartSec=3
@@ -17,7 +19,8 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-ReadWritePaths=/var/lib/wol-llm-proxy
+# The web UI edits the config.
+ReadWritePaths=/var/lib/wol-llm-proxy /etc/wol-llm-proxy
 
 [Install]
 WantedBy=multi-user.target

@@ -69,6 +69,7 @@ class Card:
 
 def _cfg(**basalt):
     return {
+        "allow_model_management": True,
         "power": {"service_start_timeout_s": 0.2},
         "upstreams": {
             "ollama": {"base_url": "http://10.0.0.5:11434", "health_path": "/api/version",
@@ -208,15 +209,8 @@ def test_ollama_requests_keep_their_headers(card):
 
 
 def _on_gpu(client):
-    """The app's per-upstream count of requests on the GPU (closure state)."""
-    for route in client.app.routes:
-        fn = getattr(route, "endpoint", None)
-        if fn and fn.__name__ == "proxied":
-            cells = dict(zip(fn.__code__.co_freevars, (c.cell_contents for c in fn.__closure__)))
-            take = cells["take_gpu"]
-            inner = dict(zip(take.__code__.co_freevars, (c.cell_contents for c in take.__closure__)))
-            return inner["on_gpu"]
-    raise AssertionError("proxied route not found")
+    """The count of requests on the GPU, per upstream."""
+    return client.app.state.core.hosts["default"].gpu.on_gpu
 
 
 # ── config ──────────────────────────────────────────────────────────────
