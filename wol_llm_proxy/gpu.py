@@ -177,8 +177,16 @@ class GpuManager:
                 return
         ok, why = await self._power.ssh_systemctl("stop", p.systemd_unit)
         log.info("stopping %s to free the GPU: %s", p.systemd_unit, "ok" if ok else why)
-        if ok:
-            self._power.store.update(service_stopped={p.name: True})
+        if not ok:
+            return
+        if how != "stop":
+            # It refused its release call (Basalt does when RAM is short). Such an
+            # engine loads on request, so its server comes back without a model.
+            ok, why = await self._power.ssh_systemctl("start", p.systemd_unit)
+            log.info("starting %s again, without a model: %s", p.systemd_unit, "ok" if ok else why)
+            if ok:
+                return
+        self._power.store.update(service_stopped={p.name: True})
 
     def _reserve(self, up: Upstream) -> bool:
         self.on_gpu[up.name] = self.on_gpu.get(up.name, 0) + 1

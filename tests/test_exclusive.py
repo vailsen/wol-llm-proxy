@@ -137,14 +137,15 @@ def test_they_take_turns_and_the_engine_is_woken_only_after_a_sleep(card):
     ]
 
 
-def test_a_failed_sleep_stops_the_unit(card):
+def test_a_failed_sleep_restarts_the_unit(card):
+    """Stopping frees the card; the server comes back, as it loads on request."""
     client, pm, gpu, up = card()
     with client:
         chat(client, BIG)
         gpu.sleep_status = 501
         chat(client, MODEL)
-    assert gpu.events[-3:] == ["basalt sleep", "stop basalt", f"ollama {MODEL}"]
-    assert pm.state()["service_stopped"]["basalt"] is True
+    assert gpu.events[-4:] == ["basalt sleep", "stop basalt", "start basalt", f"ollama {MODEL}"]
+    assert up["basalt"] is True
 
 
 def test_an_engine_without_a_loaded_model_stays_up(card):
