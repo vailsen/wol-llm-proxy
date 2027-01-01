@@ -147,6 +147,23 @@ def test_a_failed_sleep_stops_the_unit(card):
     assert pm.state()["service_stopped"]["basalt"] is True
 
 
+def test_an_engine_without_a_loaded_model_stays_up(card):
+    """Basalt answers /sleep with 503 "not loaded" then: nothing to free, and no
+    reason to stop its server."""
+    client, pm, gpu, up = card()
+    real = gpu.answer
+
+    def answer(request):
+        if request.url.path == "/sleep":
+            return httpx.Response(503, json={"status": "not loaded"})
+        return real(request)
+
+    gpu.answer = answer
+    with client:
+        assert chat(client, MODEL).status_code == 200
+    assert "stop basalt" not in gpu.events and up["basalt"] is True
+
+
 def test_release_stop_by_default(card):
     client, pm, gpu, up = card(release="", acquire="")
     with client:
