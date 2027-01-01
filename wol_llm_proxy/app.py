@@ -296,10 +296,12 @@ def create_app(cfg: Config, power: PowerManager | None = None, cache: MetaCache 
 
     # ── VRAM: exclusive upstreams take turns on the whole card ─────────
 
-    async def call(up: Upstream, spec: str) -> int:
+    async def call(up: Upstream, spec: str) -> tuple[int, bool]:
+        """Status, and whether the engine says that it has no model loaded: an
+        error to Basalt (503), but then its VRAM is free already."""
         method, path = spec.split(" ", 1)
-        code, _ = await fetch_json(up, method, path, b"{}" if method != "GET" else None, t=120)
-        return code
+        code, data = await fetch_json(up, method, path, b"{}" if method != "GET" else None, t=120)
+        return code, isinstance(data, dict) and data.get("status") == "not loaded"
 
     async def free_gpu(p: Upstream) -> None:
         """Free `p`'s VRAM. Never interrupts it: the caller waited for its
@@ -316,9 +318,9 @@ def create_app(cfg: Config, power: PowerManager | None = None, cache: MetaCache 
                 log.info("unloading %s from %s to free the GPU: HTTP %s", m.get("name"), p.name, c)
             return
         if how != "stop":
-            code = await call(p, how)
-            log.info("%s on %s to free the GPU: HTTP %s", how, p.name, code)
-            if 200 <= code < 300 or not p.systemd_unit:
+            code, empty = await call(p, how)
+            log.info("%s on %s to free the GPU: HTTP %s%s", how, p.name, code, " (no model loaded)" if empty else "")
+            if 200 <= code < 300 or empty or not p.systemd_unit:
                 return
         ok, why = await power.ssh_systemctl("stop", p.systemd_unit)
         log.info("stopping %s to free the GPU: %s", p.systemd_unit, "ok" if ok else why)
@@ -365,7 +367,7 @@ def create_app(cfg: Config, power: PowerManager | None = None, cache: MetaCache 
         if not await power.ensure_service(up, just_woken=just_woken):
             return False
         if up.acquire and gpu.pop("acquire", False):
-            log.info("%s on %s: HTTP %s", up.acquire, up.name, await call(up, up.acquire))
+            log.info("%s on %s: HTTP %s", up.acquire, up.name, (await call(up, up.acquire))[0])
         return True
 
     async def warm_one(up: Upstream, client: str, profile: str) -> None:
