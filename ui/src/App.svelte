@@ -5,9 +5,11 @@
   import Connect from './pages/Connect.svelte'
   import Hosts from './pages/Hosts.svelte'
   import Services from './pages/Services.svelte'
+  import Models from './pages/Models.svelte'
+  import Log from './pages/Log.svelte'
   import Settings from './pages/Settings.svelte'
 
-  const pages = { Overview, Connect, Hosts, Services, Settings }
+  const pages = { Overview, Connect, Hosts, Services, Models, Log, Settings }
   const route = () => { const p = location.hash.slice(1); app.page = pages[p] ? p : 'Overview' }
   route()
   const Page = $derived(pages[app.page])

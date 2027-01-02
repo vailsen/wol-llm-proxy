@@ -18,7 +18,7 @@ from .control import MAX_TIMER_HOURS
 from .core import Core, HostRuntime
 from .http import error, json_body
 from .power import utcnow
-from .presets import PRESETS
+from .presets import PRESETS, preset_of
 
 _ADDRESS = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.:-]{0,252}$")
 BY = "web UI"
@@ -39,18 +39,21 @@ def public_key(cfg) -> str:
         return ""
 
 
-async def usage(h: HostRuntime) -> dict | None:
-    """GPU, memory, processor as the host's helper (or agent) reports them."""
-    host = h.cfg.host
-    if not host.agent_url or h.power.host_status() != "up":
-        return None
-    try:
-        r = await h.core.client.get(host.agent_url.rstrip("/") + "/status", timeout=3,
-                                    headers={"authorization": f"Bearer {host.agent_token}"})
-        data = r.json() if r.status_code == 200 else {}
-    except (httpx.HTTPError, ValueError):
-        return None
-    return {k: data.get(k) for k in ("cpu", "mem", "gpu")} if isinstance(data, dict) and data else None
+#: What is known of the services on a host: installed, running, started at boot.
+#: The last line of stderr comes back, so it is all one line. Of Ollama also its
+#: model folder and the free space there.
+_UNITS = {n: p["settings"].get("systemd_unit") or f"{n}.service" for n, p in PRESETS.items()}
+INSTALLED_CMD = f"""o=
+for u in {' '.join(_UNITS.values())}; do
+  o="$o$u=$(systemctl show -p LoadState -p ActiveState -p UnitFileState --value "$u" | tr '\\n' ,);"
+done
+d=$(systemctl show -p Environment --value ollama.service | tr ' "' '\\n\\n' | sed -n 's/^OLLAMA_MODELS=//p' | tail -n 1)
+h=$(getent passwd "$(systemctl show -p User --value ollama.service)" | cut -d: -f6)
+[ -n "$d" ] || d="$h/.ollama/models"
+p="$d"; while [ -n "$p" ] && [ ! -d "$p" ]; do p="${{p%/*}}"; done
+f=$(df -P -k "${{p:-/}}" | awk 'NR==2{{print $4}}')
+echo "${{o}}free=$f;models=$d" >&2
+"""
 
 
 def add_routes(app: FastAPI, core: Core, port: int) -> None:
@@ -93,6 +96,8 @@ def add_routes(app: FastAPI, core: Core, port: int) -> None:
             return {"ok": True}
         if action == "check":
             return await check(h)
+        if action == "installed":
+            return await installed(h)
         return error(404, "no such action")
 
     async def check(h: HostRuntime) -> dict:
@@ -114,6 +119,23 @@ def add_routes(app: FastAPI, core: Core, port: int) -> None:
         elif not host.ssh_user:
             out.append({"what": "The proxy may shut it down", "ok": False, "help": "Enter an SSH user."})
         return {"checks": out}
+
+    async def installed(h: HostRuntime) -> dict:
+        if not await h.power.host_reachable():
+            return {"known": False, "why": "The host is off."}
+        rc, said = await h.power._ssh(INSTALLED_CMD) if h.cfg.host.ssh_user else (1, "no SSH user")
+        facts = dict(f.split("=", 1) for f in said.split(";") if "=" in f)
+        if rc != 0 or "free" not in facts:
+            return {"known": False, "why": "The proxy cannot log in yet: use “Set up access”."}
+        out = []
+        for name, unit in _UNITS.items():
+            load, active, boot = (facts.get(unit, "").split(",") + ["", "", ""])[:3]
+            out.append({"preset": name, "installed": load == "loaded", "running": active == "active",
+                        "at_boot": boot == "enabled", "installer": name in installers.INSTALLERS,
+                        "connected": any(preset_of(u.name) == name for u in h.cfg.upstreams.values())})
+        free = facts["free"]
+        return {"known": True, "services": out, "ollama_models": facts.get("models", ""),
+                "free_gb": round(int(free) / 1024 ** 2) if free.isdigit() else None}
 
     @app.post("/api/discover")
     async def discover(request: Request):

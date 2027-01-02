@@ -1,6 +1,7 @@
 <script>
   import { untrack } from 'svelte'
   import Dialog from './Dialog.svelte'
+  import Installed from './Installed.svelte'
   import { api, app, assign, lines, save, toast } from './state.svelte.js'
   let { name, h, install } = $props()
   const read = () => ({
@@ -48,27 +49,28 @@
 </script>
 
 <form class="panel stack" onsubmit={store}>
-  <div class="row sp"><h2>{h.label || name}</h2><div class="row"><button type="button" onclick={install}>Set up access</button><button type="button" onclick={check} disabled={checking}>{checking ? 'Testing…' : 'Test connection'}</button></div></div>
+  <div class="row sp"><h2>{h.label || name}</h2><div class="row"><button type="button" onclick={() => install('host')}>Set up access</button><button type="button" onclick={check} disabled={checking}>{checking ? 'Testing…' : 'Test connection'}</button></div></div>
   {#if checks}<div class="stack" style="gap:6px">{#each checks as c}<p><span class={c.ok ? 'ok' : 'no'}>{c.what}{c.ok ? '' : ': no.'}</span> <span class="m">{c.help}</span></p>{/each}</div>{/if}
   <div class="form">
     <label class="f">Name<input type="text" bind:value={v.label} placeholder={name} /></label>
     <label class="f">IP address<input type="text" bind:value={v.address} required /></label>
     <label class="f">MAC address<input type="text" bind:value={v.mac} /></label>
     <label class="f">SSH user<input type="text" bind:value={v.ssh_user} /></label>
-    <label class="f">Sleep after (minutes)<input type="number" min="1" bind:value={v.idle} placeholder={all.idle_shutdown_minutes} /></label>
-    <label class="f">Order for shared models<input type="number" bind:value={v.priority} /><small class="m">Lowest number first</small></label>
+    <label class="f">Sleep after (minutes)<input type="number" min="1" bind:value={v.idle} placeholder={all.idle_shutdown_minutes} /><small class="m">Without requests. Only if the proxy woke it</small></label>
+    {#if Object.keys(app.settings.hosts).length > 1}<label class="f">Preference<input type="number" bind:value={v.priority} /><small class="m">If several hosts have the same model, the one with the lowest number answers</small></label>{/if}
   </div>
   <details><summary class="m">Advanced</summary>
     <div class="form" style="margin-top:14px">
-      <label class="f">After background requests (minutes)<input type="number" min="1" bind:value={v.background} placeholder={all.background_idle_minutes} /></label>
-      <label class="f">Wake timeout (seconds)<input type="number" min="10" bind:value={v.timeout} placeholder={all.wake_timeout_s} /></label>
-      <label class="f">Broadcast address<input type="text" bind:value={v.broadcast} placeholder="from the IP address" /></label>
-      <label class="f">Wake-on-LAN port<input type="number" bind:value={v.wol_port} placeholder="9" /></label>
+      <label class="f">Sleep after background jobs (minutes)<input type="number" min="1" bind:value={v.background} placeholder={all.background_idle_minutes} /><small class="m">Used instead if only background jobs woke it: requests with the header X-Idle-Profile: background</small></label>
+      <label class="f">Wake timeout (seconds)<input type="number" min="10" bind:value={v.timeout} placeholder={all.wake_timeout_s} /><small class="m">Then the waiting program gets an error</small></label>
+      <label class="f">Broadcast address<input type="text" bind:value={v.broadcast} placeholder="from the IP address" /><small class="m">Where the wake-up signal is sent: to all devices of the network, as a sleeping PC has no address. Leave empty unless waking fails</small></label>
+      <label class="f">Wake-on-LAN port<input type="number" bind:value={v.wol_port} placeholder="9" /><small class="m">9 is right nearly always</small></label>
       <label class="f">SSH port<input type="number" bind:value={v.ssh_port} placeholder="22" /></label>
       <label class="f">Ports that show it is on<input type="text" bind:value={v.probe_ports} placeholder="11434, 22" /></label>
       <label class="f">Helper address<input type="text" bind:value={v.agent_url} placeholder="http://192.168.1.20:8770" /><small class="m">Reports GPU load and whether the PC is busy</small></label>
       <label class="f">Helper token<input type="password" bind:value={v.agent_token} autocomplete="off" /></label>
     </div></details>
+  <Installed {name} {install} />
   {#if error}<p class="err">{error}</p>{/if}
   <div class="row sp"><button class="p" disabled={!app.writable}>Save</button><button type="button" class="t" onclick={() => (removing = true)}>Remove host</button></div>
 </form>

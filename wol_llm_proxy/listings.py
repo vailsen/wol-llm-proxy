@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import time
 
+from .access import may_use
 from .config import Upstream
 from .core import Core
 
@@ -23,8 +24,10 @@ class Listings:
     def _cache(self):
         return self.core.cache
 
-    def _enabled(self, kind: str | None = None) -> list[Upstream]:
-        return [u for u in self.core.cfg.upstreams.values() if u.enabled and (kind is None or u.kind == kind)]
+    def _enabled(self, kind: str | None = None, key: dict | None = None) -> list[Upstream]:
+        """`key`: a client's API key; only what it may use."""
+        return [u for u in self.core.cfg.upstreams.values()
+                if u.enabled and (kind is None or u.kind == kind) and may_use(key, u.name)]
 
     async def _awake(self, ups: list[Upstream]) -> set[str]:
         """Names of the hosts of `ups` that are on."""
@@ -77,14 +80,15 @@ class Listings:
                     return data
         return self._cache.get("version") or {"version": "0.0.0"}
 
-    async def tags(self) -> dict:
-        ups = self._enabled("ollama")
+    async def tags(self, key: dict | None = None) -> dict:
+        ups = self._enabled("ollama", key)
         models = await self._collect(ups, await self._awake(ups), "/api/tags", "models", "tags_by_upstream", 10)
         # "tags": written by versions before several hosts
-        return {"models": models} if models else self._cache.get("tags") or {"models": []}
+        old = None if key and key["services"] else self._cache.get("tags")
+        return {"models": models} if models else old or {"models": []}
 
-    async def ps(self) -> dict:
-        ups = self._enabled("ollama")
+    async def ps(self, key: dict | None = None) -> dict:
+        ups = self._enabled("ollama", key)
         awake = await self._awake(ups)
         out = []
         for code, data in await asyncio.gather(*(
@@ -92,8 +96,10 @@ class Listings:
             out += ((data or {}).get("models") or []) if code == 200 else []
         return {"models": out}
 
-    async def show(self, model: str, body: bytes) -> tuple[int, dict | None]:
-        ups = self._enabled("ollama")
+    async def show(self, model: str, body: bytes, key: dict | None = None) -> tuple[int, dict | None]:
+        ups = self._enabled("ollama", key)
+        if not ups:
+            return 404, None
         awake = await self._awake(ups)
         failed = None
         for u in sorted(ups, key=lambda u: not self.serves(u, model)):
@@ -110,13 +116,13 @@ class Listings:
             return 200, cached
         return failed or (404, None)
 
-    async def models(self, awake: set[str] | None = None) -> dict:
-        ups = [u for u in self._enabled() if u.list_models]
+    async def models(self, awake: set[str] | None = None, key: dict | None = None) -> dict:
+        ups = [u for u in self._enabled(key=key) if u.list_models]
         if awake is None:
             awake = await self._awake(ups)
         data = await self._collect(ups, awake, "/v1/models", "data", "models_by_upstream", 5)
-        return {"object": "list", "data": data} if data else \
-            self._cache.get("v1_models") or {"object": "list", "data": []}
+        old = None if key and key["services"] else self._cache.get("v1_models")
+        return {"object": "list", "data": data} if data else old or {"object": "list", "data": []}
 
     async def refresh(self, host: str) -> None:
         """Keep the cache warm while a host is up (no activity, no wake)."""
@@ -156,11 +162,11 @@ class Listings:
                     not host.power.inflight_by.get(name) and u.idle_sleep_s is not None and idle > u.idle_sleep_s)}
         return out
 
-    async def models_with_status(self) -> dict:
+    async def models_with_status(self, key: dict | None = None) -> dict:
         """Mark each model as in memory or not, the way llama.cpp's router does
         (`"status": {"value": "loaded" | "unloaded"}`, `"asleep"`), so a client
         needs only the standard model list to know what is loaded."""
-        listing = await self.models()
+        listing = await self.models(key=key)
         in_memory = await self.loaded()
         data = []
         for m in listing["data"]:

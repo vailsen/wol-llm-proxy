@@ -17,6 +17,7 @@ from starlette.background import BackgroundTask
 
 from . import control
 from .access import KeyGate, may_use
+from .activity import SAMPLE_S, Recorder, sample_all
 from .cache import MetaCache
 from .config import Config, Upstream
 from .core import Core
@@ -75,21 +76,37 @@ def create_app(cfg: Config, power: PowerManager | None = None, cache: MetaCache 
                     log.warning("cache refresh failed: %s", exc)
             await asyncio.sleep(META_REFRESH_S)
 
+    async def sampler() -> None:
+        pruned = -3600.0
+        while True:
+            try:
+                if time.monotonic() - pruned >= 3600:
+                    pruned = time.monotonic()
+                    core.activity.prune(core.cfg.history_days)
+                await sample_all(core)
+            except Exception as exc:
+                log.warning("sampling failed: %s", exc)
+            await asyncio.sleep(SAMPLE_S)
+
+    def key_of(request: Request) -> dict | None:
+        return request.scope["state"].get("client_key")
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         core.start(watchdog=start_watchdog)
-        refresh = asyncio.create_task(refresher()) if start_watchdog else None
+        tasks = [asyncio.create_task(t()) for t in (refresher, sampler)] if start_watchdog else []
         log.info("wol-llm-proxy up on %s:%d → %s", core.cfg.listen_host, core.cfg.listen_port,
                  ", ".join(f"{n} ({h.address})" for n, h in core.cfg.hosts.items()) or "no host yet")
         try:
             yield
         finally:
-            if refresh:
-                refresh.cancel()
+            for t in tasks:
+                t.cancel()
             await core.stop()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(KeyGate, core=core)
+    app.add_middleware(Recorder, core=core)   # the last one added is the outermost
     app.state.core, app.state.listings = core, listings
 
     async def forward(request: Request, up: Upstream, body: bytes, *, stream: bool = True,
@@ -143,29 +160,29 @@ def create_app(cfg: Config, power: PowerManager | None = None, cache: MetaCache 
         return await listings.version()
 
     @app.get("/api/tags")
-    async def tags():
-        return await listings.tags()
+    async def tags(request: Request):
+        return await listings.tags(key_of(request))
 
     @app.post("/api/show")
     async def show(request: Request):
         body = await request.body()
         model = model_of(body, "application/json") or ""
-        code, data = await listings.show(model, body)
+        code, data = await listings.show(model, body, key_of(request))
         if data is None:
             return error(404, f"model '{model}' not found (host asleep, not cached)")
         return JSONResponse(data, status_code=code)
 
     @app.get("/api/ps")
-    async def ps():
-        return await listings.ps()
+    async def ps(request: Request):
+        return await listings.ps(key_of(request))
 
     @app.get("/v1/models")
-    async def v1_models():
-        return await listings.models_with_status()
+    async def v1_models(request: Request):
+        return await listings.models_with_status(key_of(request))
 
     @app.get("/v1/models/{model_id:path}")
-    async def v1_model(model_id: str):
-        for m in (await listings.models_with_status())["data"]:
+    async def v1_model(model_id: str, request: Request):
+        for m in (await listings.models_with_status(key_of(request)))["data"]:
             if m.get("id") == model_id:
                 return m
         return error(404, f"model '{model_id}' not found")
@@ -252,7 +269,7 @@ def create_app(cfg: Config, power: PowerManager | None = None, cache: MetaCache 
             pool = await router.pick(path, model)
         if not pool:
             return error(404, f"nothing is configured to serve {path}")
-        key = request.scope["state"].get("client_key")
+        key = key_of(request)
         pool = [u for u in pool if may_use(key, u.name)]
         if not pool:
             return error(403, f"the API key '{key['name']}' may not use this service")
@@ -265,6 +282,12 @@ def create_app(cfg: Config, power: PowerManager | None = None, cache: MetaCache 
             if not await power.host_reachable(timeout=1.5):
                 return error(503, "host is asleep", host="asleep")
             return await forward(request, up, body, stream=False)
+        if not own and request.method in ("GET", "HEAD") and not router.has_route(path):
+            # A program that looks around (LM Studio's /api/v0/models, ...): no
+            # reason to wake a host or to take the card from another engine.
+            if not await power.host_reachable(timeout=1.5):
+                return error(404, f"nothing is configured to serve {path}")
+            return await forward(request, up, body)
 
         profile = BACKGROUND if request.headers.get("x-idle-profile", "").lower() == BACKGROUND else DEFAULT
         no_wake = request.headers.get("x-no-wake", "").strip().lower() in ("1", "true", "yes")
@@ -279,6 +302,8 @@ def create_app(cfg: Config, power: PowerManager | None = None, cache: MetaCache 
             log.info("%s %s → %s on %s (profile %s%s%s)", request.method, path, up.name, up.host, profile,
                      f", model {model}" if model else "", f", key {key['name']}" if key else "")
             warmup.remember(client, up, path, body)
+            if request.method not in ("GET", "HEAD"):   # polling for a result is no use of its own
+                request.scope["state"]["rec"].update(service=up.name, host=up.host, model=(model or "")[:200])
             response, try_next = await serve(request, path, up, model, body, profile, client)
             if not try_next or no_wake:
                 break

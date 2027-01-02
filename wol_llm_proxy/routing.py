@@ -37,6 +37,9 @@ class Router:
     def _candidates(self, path: str) -> list[Upstream]:
         return [u for u in self.core.cfg.upstreams.values() if path in u.routes]
 
+    def has_route(self, path: str) -> bool:
+        return bool(self._candidates(path))
+
     def needs_model(self, path: str) -> bool:
         return len(self._candidates(path)) > 1
 

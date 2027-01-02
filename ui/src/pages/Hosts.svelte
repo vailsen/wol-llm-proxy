@@ -3,7 +3,7 @@
   import HostForm from '../HostForm.svelte'
   import Install from '../Install.svelte'
   import { api, app, assign, save, toast } from '../state.svelte.js'
-  let adding = $state(null), error = $state(''), busy = $state(false), install = $state('')
+  let adding = $state(null), error = $state(''), busy = $state(false), install = $state(null)
 
   function start() { adding = { label: '', address: '', mac: '', ssh_user: '' }; error = '' }
   const slug = (text, taken) => {
@@ -49,11 +49,11 @@
 
 <div class="head"><h1>Hosts</h1><div class="row"><button class="p" onclick={start}>Add host</button></div></div>
 <div class="stack">
-  {#each Object.entries(app.settings.hosts) as [name, h] (name)}<HostForm {name} {h} install={() => (install = name)} />
+  {#each Object.entries(app.settings.hosts) as [name, h] (name)}<HostForm {name} {h} install={(what) => (install = { host: name, what })} />
   {:else}<div class="panel empty"><h2>No GPU host yet</h2><p class="m">Switch the PC on first, so the proxy can find its services.</p><button class="p" onclick={start}>Add host</button></div>{/each}
 </div>
 
-{#if install}<Install host={install} close={() => (install = '')} />{/if}
+{#if install}<Install host={install.host} what={install.what} close={() => (install = null)} />{/if}
 {#if adding}
   <Dialog title="Add a host" close={() => (adding = null)}>
     <form class="stack" onsubmit={add}>

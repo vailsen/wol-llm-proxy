@@ -13,6 +13,8 @@ All work happens on a branch. `main` stays as it is until the end, because auto-
 - Done: steps 1 to 5, and step 6 for access/wake-up, Speaches, Qwen3-TTS, docling and Basalt.
 - The access installer was tried in containers of Debian 13, Ubuntu 24.04, Fedora and Arch (key and sudo rule, not Wake-on-LAN).
 - Open in step 6: an installer for Strata and the host helper; trying the service installers on Debian, Ubuntu and Fedora.
+- Done from later steps: models of Ollama (download, delete, context size), request log, load and speed graphs.
+- Open: Ollama programs using models of other engines (translating /api/chat), models of Basalt and Strata through the helper, conversations.
 - Next: steps 7 to 12.
 
 ## Steps

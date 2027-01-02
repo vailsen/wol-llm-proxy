@@ -185,6 +185,8 @@ class Config:
     #: (/api/pull, /api/delete, ...). That port has no login.
     allow_model_management: bool = False
     access: AccessConfig = field(default_factory=AccessConfig)
+    #: How long the log of requests and the load of the hosts are kept.
+    history_days: float = 30
 
     @property
     def host(self) -> HostConfig:
@@ -287,7 +289,10 @@ def from_dict(raw: dict) -> Config:
         default_upstream=_default_upstream(raw.pop("default_upstream", None), ups),
         allow_model_management=bool(raw.pop("allow_model_management", False)),
         access=_build(AccessConfig, raw.pop("access", None)),
+        history_days=float(raw.pop("history_days", 30)),
     )
+    if not 0 < cfg.history_days <= 3650:
+        raise ValueError("history_days must be above 0 and up to 3650")
     for net in cfg.access.trusted:
         try:
             ipaddress.ip_network(net, strict=False)

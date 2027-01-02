@@ -12,10 +12,10 @@
   const groups = $derived(['All', ...new Set(info?.endpoints.map((e) => e.group))])
   const used = (t) => (t ? 'used ' + new Date(t * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'never used')
   const model = $derived(app.overview.hosts.flatMap((h) => h.loaded)[0]?.model || 'MODEL')
-  const example = (e) => `curl ${info.addresses[1].url}${e.path}` + (e.method !== 'GET' ? ` \\\n  -X ${e.method}` : '') +
-    (e.path === '/proxy/status' ? '' : ` \\\n  -H "Authorization: Bearer ${e.group === 'Proxy' ? 'CONTROL_TOKEN' : 'YOUR_KEY'}"`) +
+  const example = (e) => `curl ${e.base}${e.path}` + (e.method !== 'GET' ? ` \\\n  -X ${e.method}` : '') +
+    (e.path === '/proxy/status' || e.path === '/health' ? '' : ` \\\n  -H "Authorization: Bearer ${e.group === 'Proxy' ? 'CONTROL_TOKEN' : 'YOUR_KEY'}"`) +
     (e.path === '/v1/audio/transcriptions' ? ` \\\n  -F file=@audio.wav -F model=MODEL` : '') +
-    (e.example ? ` \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify(e.example).replace('MODEL', model)}'` : '')
+    (Array.isArray(e.example) ? e.example.map((x) => ` \\\n  ${x}`).join('') : e.example ? ` \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify(e.example).replace('MODEL', model)}'` : '')
   function start() { name = ''; services = []; error = ''; dialog = { kind: 'new' } }
   async function create(ev) {
     ev.preventDefault()
@@ -54,7 +54,8 @@
 
   <section class="sec"><h2>Endpoints</h2>
     <div class="tabs">{#each groups as g}<button aria-pressed={g === group} onclick={() => (group = g)}>{g}</button>{/each}</div>
-    <div class="list">{#each info.endpoints.filter((e) => group === 'All' || e.group === group) as e (e.path)}
+    {#if group === 'Documents'}<p class="m">docling has a port of its own. The proxy wakes the host and passes everything on that port to docling-serve unchanged, so any program that speaks docling-serve can use it.</p>{/if}
+    <div class="list">{#each info.endpoints.filter((e) => group === 'All' || e.group === group) as e (e.base + e.path)}
       <details>
         <summary><span class="meth">{e.method}</span><code><b>{e.path}</b></code><span class="m grow">{e.text}</span><span class="tag">{!e.available ? 'No service for it' : e.wakes ? 'Wakes a host' : 'Never wakes'}</span></summary>
         {#if e.services.length}<p class="m" style="margin-top:12px">Answered by: {e.services.map(titleOf).join(', ')}</p>{/if}

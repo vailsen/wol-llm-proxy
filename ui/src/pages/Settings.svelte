@@ -1,9 +1,10 @@
 <script>
   import { untrack } from 'svelte'
+  import Dialog from '../Dialog.svelte'
   import Switch from '../Switch.svelte'
   import { app, assign, copy, lines, save, titleOf, toast } from '../state.svelte.js'
   const names = {
-    idle_shutdown_minutes: 'Sleep after (minutes)', background_idle_minutes: 'After background requests (minutes)', wake_timeout_s: 'Wake timeout (seconds)',
+    idle_shutdown_minutes: 'Sleep after (minutes)', background_idle_minutes: 'Sleep after background jobs (minutes)', wake_timeout_s: 'Wake timeout (seconds)',
   }
   const more = {
     resend_wol_every_s: 'Repeat the wake packet every (seconds)', poll_interval_s: 'Ask again every (seconds)', service_boot_grace_s: 'Wait for services after boot (seconds)',
@@ -13,7 +14,7 @@
   const s0 = untrack(() => app.settings)
   let power = $state({ ...Object.fromEntries(Object.keys({ ...names, ...more }).map((k) => [k, ''])), ...s0.power })
   let pin = $state({ mode: s0.pinning?.mode || 'off', model: s0.pinning?.model ?? '', allowed: (s0.pinning?.allowed ?? []).join('\n') })
-  let port = $state(s0.listen?.port ?? ''), fallback = $state(s0.default_upstream ?? '')
+  let port = $state(s0.listen?.port ?? ''), fallback = $state(s0.default_upstream ?? ''), days = $state(s0.history_days ?? ''), asking = $state(false)
   let error = $state(''), token = $state('')
   async function store(ev) {
     ev.preventDefault()
@@ -26,12 +27,13 @@
         assign(s.pinning, { mode: pin.mode, model: pin.model.trim(), allowed: lines(pin.allowed) })
         s.listen = { ...s.listen }
         assign(s.listen, { port })
-        assign(s, { default_upstream: fallback })
+        assign(s, { default_upstream: fallback, history_days: days })
       })
       toast('Saved. Running answers are not interrupted.')
     } catch (e) { error = e.message }
   }
   async function newToken() {
+    asking = false
     const t = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/[+/=]/g, '')
     try { await save((s) => { s.token = t }); token = t } catch (e) { toast(e.message) }
   }
@@ -49,11 +51,18 @@
         <label class="f">More allowed models, one per line<textarea rows="2" bind:value={pin.allowed}></textarea></label>{/if}
       <label class="f">Service for paths nobody claims<select bind:value={fallback}><option value="">The first Ollama</option>{#each Object.keys(app.settings.upstreams) as n}<option value={n}>{titleOf(n)}</option>{/each}</select></label>
       <label class="f">Port for programs<input type="number" min="1" max="65535" bind:value={port} placeholder="11434" /></label>
+      <label class="f">Keep the log (days)<input type="number" min="1" max="3650" bind:value={days} placeholder="30" /></label>
     </div></div>
   {#if error}<p class="err">{error}</p>{/if}
   <div><button class="p" disabled={!app.writable}>Save</button></div>
 </form>
 <section class="sec"><h2>Access</h2><div class="list">
   <div class="row sp"><div class="grow"><h3>Programs may change models</h3><small>Lets programs download and delete models through the proxy.</small></div><Switch on={!!app.settings.allow_model_management} label="Programs may change models" change={(on) => save((s) => { s.allow_model_management = on })} /></div>
-  <div class="row sp"><div class="grow"><h3>Control token</h3><small>For programs that wake or shut down a host through /proxy. A new one replaces the old one at once.</small>{#if token}<pre>{token}</pre>{/if}</div>{#if token}<button onclick={() => copy(token)}>Copy</button>{:else}<button onclick={newToken}>New token</button>{/if}</div>
+  <div class="row sp"><div class="grow"><h3>Control token</h3><small>The password for programs that wake or shut down a host through /proxy/wake and /proxy/shutdown, such as a dashboard button.</small>{#if token}<pre>{token}</pre>{/if}</div>{#if token}<button onclick={() => copy(token)}>Copy</button>{:else}<button onclick={() => (asking = true)}>New token</button>{/if}</div>
 </div></section>
+{#if asking}
+  <Dialog title="Make a new control token?" close={() => (asking = false)}>
+    <p>The old one stops working at once. Every program that wakes or shuts down a host through the proxy needs the new one.</p>
+    <div class="row"><button class="p" onclick={newToken}>Make a new one</button><button onclick={() => (asking = false)}>Cancel</button></div>
+  </Dialog>
+{/if}

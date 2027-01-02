@@ -14,6 +14,7 @@ from pathlib import Path
 import httpx
 
 from .access import Keys
+from .activity import Activity
 from .cache import MetaCache
 from .config import Config, Upstream
 from .gpu import GpuManager
@@ -49,6 +50,7 @@ class Core:
         self.cfg = cfg
         self.cache = cache or MetaCache(cfg.cache_path)
         self.keys = Keys(Path(cfg.state_dir) / "keys.json")
+        self.activity = Activity(Path(cfg.state_dir) / "history.db")
         self.transport = transport
         self.client: httpx.AsyncClient | None = None
         self.background: set[asyncio.Task] = set()
@@ -70,6 +72,7 @@ class Core:
                 h.watchdog.cancel()
         if self.client:
             await self.client.aclose()
+        self.activity.close()
 
     def _watch(self) -> None:
         if not self._watching:

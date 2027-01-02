@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .config import Config
+from .presets import preset_of
 
 #: method, path, title, what it does, wakes a host, example body
 CATALOGUE = [
@@ -33,6 +34,20 @@ CATALOGUE = [
     ("Proxy", "POST", "/proxy/wake", "Wake", "Needs the control token.", True, {"mode": "manual", "hours": 3}),
     ("Proxy", "POST", "/proxy/shutdown", "Shut down", "Needs the control token.", False, {}),
 ]
+#: docling-serve on its own port. Only the common ones: the port passes every
+#: path of docling-serve through.
+DOCLING = [
+    ("POST", "/v1/convert/file", "Send a PDF or Office file, get Markdown, HTML or JSON.", True,
+     ["-F files=@document.pdf", "-F to_formats=md"]),
+    ("POST", "/v1/convert/source", "The same for a file on the web. Works only if docling may reach the internet.", True,
+     {"sources": [{"kind": "http", "url": "https://example.com/document.pdf"}], "options": {"to_formats": ["md"]}}),
+    ("POST", "/v1/convert/file/async", "For long files: answers at once with a task_id.", True,
+     ["-F files=@document.pdf", "-F to_formats=md"]),
+    ("GET", "/v1/status/poll/{task_id}", "Is the task done?", True, None),
+    ("GET", "/v1/result/{task_id}", "The result of a task.", True, None),
+    ("GET", "/docs", "docling-serve's own documentation with every endpoint and option.", True, None),
+    ("GET", "/health", "Is it running? Needs no key.", False, None),
+]
 #: Answered by the proxy itself when an engine of that kind exists.
 LISTS = {"/v1/models": None, "/api/tags": "ollama", "/api/ps": "ollama", "/api/show": "ollama"}
 
@@ -58,6 +73,9 @@ def describe(cfg: Config, hostname: str) -> dict:
         "require_api_key": cfg.access.require_api_key,
         "endpoints": [
             {"group": g, "method": m, "path": p, "title": t, "text": d, "wakes": w, "example": x,
-             "services": served_by(p), "available": g == "Proxy" or bool(served_by(p))}
-            for g, m, p, t, d, w, x in CATALOGUE],
+             "services": served_by(p), "available": g == "Proxy" or bool(served_by(p)), "base": base}
+            for g, m, p, t, d, w, x in CATALOGUE] + [
+            {"group": "Documents", "method": m, "path": p, "title": p, "text": d, "wakes": w and p not in u.quiet_paths,
+             "example": x, "services": [u.name], "available": True, "base": f"http://{host}:{u.listen_port}"}
+            for u in ups if u.listen_port and preset_of(u.name) == "docling" for m, p, d, w, x in DOCLING],
     }

@@ -11,7 +11,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import admin_hosts, connect
+from . import admin_hosts, admin_models, connect
+from .activity import usage as usage_of
 from .auth import SESSION_S, Auth
 from .control import host_status
 from .core import Core
@@ -106,7 +107,7 @@ def create_admin_app(core: Core, auth: Auth, settings: Settings, port: int = 848
         names = list(core.hosts)
         states, loaded, usage = await asyncio.gather(
             asyncio.gather(*(host_status(core.hosts[n]) for n in names)), listings.loaded(),
-            asyncio.gather(*(admin_hosts.usage(core.hosts[n]) for n in names)))
+            asyncio.gather(*(usage_of(core.hosts[n]) for n in names)))
         return {"hosts": [{
             **s, "name": n, "label": core.cfg.hosts[n].label or n, "address": core.cfg.hosts[n].address,
             "usage": use,
@@ -158,6 +159,21 @@ def create_admin_app(core: Core, auth: Auth, settings: Settings, port: int = 848
         return connect.describe(core.cfg, request.url.hostname or core.cfg.listen_host)
 
     admin_hosts.add_routes(app, core, port)
+    admin_models.add_routes(app, core, listings)
+
+    # ── what happened ───────────────────────────────────────────────────
+
+    @app.get("/api/history")
+    async def history(hours: float = 24):
+        return core.activity.history(min(max(hours, 0.1), 24 * 31))
+
+    @app.get("/api/log")
+    async def request_log(before: int | None = None, find: str = ""):
+        return {"requests": core.activity.log(before, find.strip()[:100])}
+
+    @app.get("/api/clients")
+    async def clients(hours: float = 24):
+        return {"clients": core.activity.clients(min(max(hours, 0.1), 24 * 366))}
 
     # ── API keys of the clients ─────────────────────────────────────────
 

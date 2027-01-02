@@ -121,8 +121,12 @@ class KeyGate:
         given = auth[7:].strip() if auth[:7].lower() == "bearer " else headers.get(b"x-api-key", b"").decode("latin-1")
         key = self.core.keys.find(given) if given else None
         if key and not key["enabled"]:
+            scope.get("state", {}).get("rec", {})["key"] = key["name"]
             return await error(401, f"the API key '{key['name']}' is switched off")(scope, receive, send)
-        scope.setdefault("state", {})["client_key"] = key
+        state = scope.setdefault("state", {})
+        state["client_key"] = key
+        if key and "rec" in state:
+            state["rec"]["key"] = key["name"]
         if key:
             # Ours: no upstream gets to see it.
             scope = {**scope, "headers": [(k, v) for k, v in scope["headers"]

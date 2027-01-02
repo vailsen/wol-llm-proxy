@@ -16,7 +16,7 @@
     const s = app.presets[p]
     id = p
     for (let i = 2; id in app.settings.upstreams; i++) id = `${p}-${i}`
-    return read({ host, base_url: `http://${address(host)}:${s?.port ?? 8000}`, routes: ['/v1/chat/completions'], ...s?.settings })
+    return read({ host, base_url: `http://${address(host)}:${s?.port ?? 8000}`, ...(s ? s.settings : { routes: ['/v1/chat/completions'] }) })
   }
   /** Taking turns counts for both sides, but the file may name only one. */
   function stored() {
@@ -65,23 +65,23 @@
       <label class="f">Host<select bind:value={v.host} onchange={() => { if (fresh) v = fromPreset(preset, v.host) }}>{#each Object.keys(app.settings.hosts) as h}<option value={h}>{hostLabel(h)}</option>{/each}</select></label>
       <label class="f">Address<input type="text" bind:value={v.base_url} required /></label>
       <label class="f">Its own API key<input type="password" bind:value={v.api_key} autocomplete="off" /><small class="m">The proxy sends it; programs never see it</small></label>
-      <label class="f">Stop after (minutes unused)<input type="number" min="1" bind:value={v.idle_stop_minutes} placeholder="never" /></label>
+      <label class="f">Stop after (minutes unused)<input type="number" min="1" bind:value={v.idle_stop_minutes} placeholder="never" /><small class="m">Stops the whole program to free its memory. The next request starts it again</small></label>
     </div>
-    {#if others.some(([, u]) => u.host === v.host)}<fieldset><legend>Takes turns on the graphics card with</legend><div class="checks">{#each others.filter(([, u]) => u.host === v.host) as [n]}<label><input type="checkbox" value={n} bind:group={v.exclusive_with} />{titleOf(n)}</label>{/each}</div></fieldset>{/if}
-    {#if others.length}<fieldset><legend>When a request arrives, also get ready</legend><div class="checks">{#each others as [n]}<label><input type="checkbox" value={n} bind:group={v.warm_on_request} />{titleOf(n)}</label>{/each}</div></fieldset>{/if}
+    {#if others.some(([, u]) => u.host === v.host)}<fieldset><legend>Takes turns on the graphics card with</legend><p class="m">Tick the services that do not fit on the card together. The proxy then empties one before the other loads.</p><div class="checks">{#each others.filter(([, u]) => u.host === v.host) as [n]}<label><input type="checkbox" value={n} bind:group={v.exclusive_with} />{titleOf(n)}</label>{/each}</div></fieldset>{/if}
+    {#if others.length}<fieldset><legend>When a request arrives, also get ready</legend><p class="m">Starts these at the same time, so they are warm when you need them.</p><div class="checks">{#each others as [n]}<label><input type="checkbox" value={n} bind:group={v.warm_on_request} />{titleOf(n)}</label>{/each}</div></fieldset>{/if}
     <details><summary class="m">Advanced</summary>
       <div class="form" style="margin-top:14px">
         <label class="f">Paths it answers, one per line<textarea rows="5" bind:value={v.routes}></textarea></label>
         <label class="f">Model names that go here<textarea rows="5" bind:value={v.model_match} placeholder="basalt-*"></textarea><small class="m">Not needed if it lists its models</small></label>
-        <label class="f">Health check path<input type="text" bind:value={v.health_path} placeholder="/" /></label>
+        <label class="f">Health check path<input type="text" bind:value={v.health_path} placeholder="/" /><small class="m">The proxy asks here whether the service runs</small></label>
         <label class="f">systemd unit<input type="text" bind:value={v.systemd_unit} /><small class="m">To start and stop it over SSH</small></label>
-        <label class="f">How it frees the card<input type="text" bind:value={v.release} placeholder="stop" /><small class="m">unload, stop, or a call like POST /sleep</small></label>
-        <label class="f">Call before it loads again<input type="text" bind:value={v.acquire} placeholder="POST /wake" /></label>
-        <label class="f">Sleeps by itself after (seconds)<input type="number" bind:value={v.idle_sleep_s} /></label>
-        <label class="f">Gives way to models above this context<input type="number" bind:value={v.stop_for_ctx_above} /></label>
-        <label class="f">A port of its own on the proxy<input type="number" bind:value={v.listen_port} /></label>
-        <label class="f">Paths on that port that never wake<textarea rows="2" bind:value={v.quiet_paths}></textarea></label>
-        <label class="f">Speaks<select bind:value={v.kind}><option value="">Decide by name</option><option value="ollama">Ollama</option><option value="openai">OpenAI or another API</option></select></label>
+        <label class="f">How it frees the card<input type="text" bind:value={v.release} placeholder="automatic" /><small class="m">For taking turns. unload: Ollama drops its models. stop: the program is stopped. Or a call like POST /sleep. Empty: unload for Ollama, else stop</small></label>
+        <label class="f">Call before it loads again<input type="text" bind:value={v.acquire} placeholder="POST /wake" /><small class="m">For a service that was put to sleep</small></label>
+        <label class="f">Sleeps by itself after (seconds)<input type="number" bind:value={v.idle_sleep_s} /><small class="m">Only tells the proxy what the service does anyway, to show “asleep”</small></label>
+        <label class="f">Gives way to models above this context<input type="number" bind:value={v.stop_for_ctx_above} /><small class="m">Stops this service before Ollama loads a model with more context than this, as both would not fit. Empty: never</small></label>
+        <label class="f">A port of its own on the proxy<input type="number" bind:value={v.listen_port} /><small class="m">Everything on that port goes to this service, whatever the path. For services that are no language model</small></label>
+        <label class="f">Paths on that port that never wake<textarea rows="2" bind:value={v.quiet_paths}></textarea><small class="m">For health checks, so that they do not keep the host on</small></label>
+        <label class="f">Speaks<select bind:value={v.kind}><option value="">Decide by name</option><option value="ollama">Ollama</option><option value="openai">OpenAI or another API</option></select><small class="m">Ollama: its own model lists and unloading are used</small></label>
       </div>
       <div class="checks" style="margin-top:12px"><label><input type="checkbox" bind:checked={v.list_models} />Show its models</label></div>
     </details>
