@@ -557,7 +557,14 @@ class PowerManager:
                 continue
             s = s or self.state()
             last = parse_dt(s["service_last_used"].get(up.name))
-            if last is None or s["service_stopped"].get(up.name) or self.inflight_by.get(up.name):
+            if self.inflight_by.get(up.name):
+                continue
+            if last is None or s["service_stopped"].get(up.name):
+                # Not running as far as we know. Started by hand or by its
+                # installer, it counts as used now and is stopped when idle.
+                if await self.service_healthy(up):
+                    log.info("%s runs, though the proxy did not start it", up.name)
+                    self.store.update(service_last_used={up.name: now.isoformat()}, service_stopped={up.name: False})
                 continue
             if now - last <= timedelta(minutes=up.idle_stop_minutes):
                 continue

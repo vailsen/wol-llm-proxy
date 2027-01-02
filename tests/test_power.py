@@ -264,6 +264,17 @@ def test_an_idle_tts_service_is_stopped_alone(tmp_path, fake, monkeypatch):
     run(pm.watchdog_step(t + timedelta(minutes=20)))
     assert calls == [("stop", "qwen3-tts.service")]
 
+    # Its installer or somebody by hand starts it: the idle time begins anew.
+    async def healthy(up, timeout=3.0, connect=1.0):
+        return True
+
+    monkeypatch.setattr(pm, "service_healthy", healthy)
+    run(pm.watchdog_step(t + timedelta(minutes=30)))
+    run(pm.watchdog_step(t + timedelta(minutes=39)))
+    assert len(calls) == 1
+    run(pm.watchdog_step(t + timedelta(minutes=41)))
+    assert len(calls) == 2
+
 
 # ── SSH ─────────────────────────────────────────────────────────────────
 

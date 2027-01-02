@@ -173,3 +173,8 @@ if [ "$code" = 200 ] && [ "$size" -gt 1000 ]; then
 else
   echo "self-test FAILED: HTTP $code, $size bytes" >&2; journalctl -u qwen3-tts -n 40 --no-pager; exit 1
 fi
+# It holds several GB of graphics memory. Leave it running only for standalone use.
+if ! systemctl is-enabled -q qwen3-tts.service; then
+  systemctl stop qwen3-tts.service
+  echo "done. The proxy starts it with the first request."
+fi
