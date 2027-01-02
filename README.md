@@ -6,6 +6,11 @@ A small proxy for homelabs. It runs on a machine that is always on (a Raspberry 
 a NAS, a container) and offers one Ollama/OpenAI-compatible address, port **11434**.
 Behind it, the PC with the GPU may sleep.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
+  <img src="docs/images/overview-light.png" alt="The web UI: one PC is up and answering a request, another one is asleep and wakes on the next request">
+</picture>
+
 - A request arrives and the PC is off: the proxy wakes it (Wake-on-LAN), holds the
   request until the model server answers, and streams the reply through.
 - Listing models or checking status never wakes the PC. Those answers come from a cache.
@@ -30,7 +35,7 @@ Coming from version 0.1? Read [the upgrade guide](docs/UPGRADE.md).
 
 | | |
 |---|---|
-| The proxy machine | always on, Linux with systemd, Python 3.11+, in the **same network segment** as the GPU PC (the wake packet is a broadcast) |
+| The proxy machine | always on, Linux with Docker (or with systemd and Python 3.11+), in the **same network segment** as the GPU PC (the wake packet is a broadcast) |
 | The GPU PC | Linux with systemd and an SSH server, wired network, Wake-on-LAN, a model server such as [Ollama](https://ollama.com/) |
 
 The examples use `192.168.1.10` for the proxy and `192.168.1.20` for the GPU PC.
@@ -58,8 +63,11 @@ To update: `docker compose pull && docker compose up -d`. Or let it update itsel
 goes back to the previous image if the new one does not answer. `WOL_IMAGE_TAG` in `.env` chooses
 between releases (`latest`) and every merge to `main` (`dev`).
 
-A `config.yaml` from an older setup works unchanged: copy it, together with `.ssh` and
-`state.json`, into the volume `wol-llm-proxy` before the first start.
+Everything worth a backup is this folder and the volume `wol-llm-proxy`: config, SSH key, API
+keys and history. Every power decision is in `docker compose logs`, with its reason.
+
+Moving an older installation into Docker: see [the upgrade guide](docs/UPGRADE.md#moving-to-docker).
+The first section below, on the GPU PC, applies to Docker as well.
 
 ## Setup without Docker
 
@@ -224,7 +232,7 @@ Errors: a wake timeout or an unavailable service returns `503` with `Retry-After
 - Shutdown runs over SSH (`BatchMode=yes`, `ConnectTimeout=5`, 15 s) with a logind check first: an active, non-idle seat session → exit 75 → host left on, `wol_active=false`.
 - 180 s after an accepted shutdown: still answering → someone switched it on → left on, never retried.
 - Failed shutdown → retry after 300 s, error kept in the state.
-- Watchdog runs every 60 s and survives failed checks. `journalctl -u wol-llm-proxy` shows each decision with its reason.
+- Watchdog runs every 60 s and survives failed checks. `journalctl -u wol-llm-proxy` shows each decision with its reason (Docker: `docker compose logs`).
 
 ## Development
 
@@ -232,7 +240,10 @@ Errors: a wake timeout or an unavailable service returns `503` with `Retry-After
 uv venv -p 3.11 .venv && uv pip install -p .venv -e '.[test]'
 .venv/bin/pytest -q tests
 .venv/bin/python -m wol_llm_proxy --config deploy/config.example.yaml
+cd ui && npm install && npx vite build      # the web UI; the built files are in the repo
 ```
+
+A merge to `main` publishes the image `:dev`, a tag `v1.2.3` publishes `:latest` and a release.
 
 `deploy/deploy.sh root@<proxy>` pushes a working copy to the proxy machine.
 `deploy/acceptance.sh` tests a real wake and shutdown.

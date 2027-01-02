@@ -20,7 +20,7 @@ All work happens on a branch. `main` stays as it is until the end, because auto-
 - Both installers also ran on the maintainer's host. Basalt is only tried there.
 - Done from later steps: models of Ollama (download, delete, context size), request log, load and speed graphs.
 - Dropped: translating /api/chat for models of other engines (programs speak the OpenAI API), and conversations.
-- Step 12: README and `docs/UPGRADE.md` are written. Auto-update from 0.1 to this branch, and back after a broken commit, tried in a Debian 13 container. Open: merge to `main`, then the real setup moves to the normal paths.
+- Step 12: released as 1.0.0 on 2027-01-02. The real setup runs in Docker and follows `:dev`. Open: a real wake from Docker.
 
 ## Steps
 1. **Multi-host core.** Split `app.py` into routing, VRAM, warm-up and listings. Each host gets its own power state, idle timer, VRAM owner and services. Old `config.yaml` still loads as one host.
