@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import re
+import secrets
 import socket
+import time
 from datetime import timedelta
 from pathlib import Path
 from urllib.parse import urlencode
@@ -14,6 +17,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import PlainTextResponse, Response
 
 from . import installers
+from .activity import usage
 from .control import MAX_TIMER_HOURS
 from .core import Core, HostRuntime
 from .http import error, json_body
@@ -22,6 +26,10 @@ from .presets import PRESETS, preset_of
 
 _ADDRESS = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.:-]{0,252}$")
 BY = "web UI"
+HELPER_PORT = 8771
+HELPER_UNIT = "wol-llm-helper.service"
+#: How long the command that installs the helper works.
+PAIRING_S = 3600
 
 
 def own_address(towards: str) -> str:
@@ -44,7 +52,7 @@ def public_key(cfg) -> str:
 #: model folder and the free space there.
 _UNITS = {n: p["settings"].get("systemd_unit") or f"{n}.service" for n, p in PRESETS.items()}
 INSTALLED_CMD = f"""o=
-for u in {' '.join(_UNITS.values())}; do
+for u in {' '.join([*_UNITS.values(), HELPER_UNIT])}; do
   o="$o$u=$(systemctl show -p LoadState -p ActiveState -p UnitFileState --value "$u" | tr '\\n' ,);"
 done
 d=$(systemctl show -p Environment --value ollama.service | tr ' "' '\\n\\n' | sed -n 's/^OLLAMA_MODELS=//p' | tail -n 1)
@@ -56,7 +64,11 @@ echo "${{o}}free=$f;models=$d" >&2
 """
 
 
-def add_routes(app: FastAPI, core: Core, port: int) -> None:
+def add_routes(app: FastAPI, core: Core, port: int, change_settings) -> None:
+    #: host -> code in the install command, token for the helper, until when.
+    #: The code keeps the token from everyone else who can reach this port.
+    pairing: dict[str, dict] = {}
+
     def runtime(name: str) -> HostRuntime | None:
         return core.hosts.get(name)
 
@@ -94,6 +106,11 @@ def add_routes(app: FastAPI, core: Core, port: int) -> None:
         if action == "keep-off":
             power.set_keep_off(opts.get("on") is True)
             return {"ok": True}
+        if action == "free":
+            if not await power.host_reachable():
+                return error(409, "the host is off")
+            use = (await usage(h) or {}).get("gpu") or {}
+            return await h.gpu.free({a.get("unit") for a in use.get("apps") or [] if a.get("unit")})
         if action == "check":
             return await check(h)
         if action == "installed":
@@ -118,6 +135,10 @@ def add_routes(app: FastAPI, core: Core, port: int) -> None:
                             "Run the command under “Access and wake-up” on the host."})
         elif not host.ssh_user:
             out.append({"what": "The proxy may shut it down", "ok": False, "help": "Enter an SSH user."})
+        if up and host.agent_url:
+            ok = await usage(h) is not None
+            out.append({"what": "The helper answers", "ok": ok, "help": "" if ok else
+                        "Use “Set up helper” once more."})
         return {"checks": out}
 
     async def installed(h: HostRuntime) -> dict:
@@ -132,9 +153,12 @@ def add_routes(app: FastAPI, core: Core, port: int) -> None:
             load, active, boot = (facts.get(unit, "").split(",") + ["", "", ""])[:3]
             out.append({"preset": name, "installed": load == "loaded", "running": active == "active",
                         "at_boot": boot == "enabled", "installer": name in installers.INSTALLERS,
+                        "removable": bool(installers.INSTALLERS.get(name, {}).get("remove")),
                         "connected": any(preset_of(u.name) == name for u in h.cfg.upstreams.values())})
         free = facts["free"]
-        return {"known": True, "services": out, "ollama_models": facts.get("models", ""),
+        helper = (facts.get(HELPER_UNIT, "").split(",") + [""])[:2]
+        return {"known": True, "services": out, "helper": {
+                    "installed": helper[0] == "loaded", "running": helper[1] == "active"}, "ollama_models": facts.get("models", ""),
                 "free_gb": round(int(free) / 1024 ** 2) if free.isdigit() else None}
 
     @app.post("/api/discover")
@@ -168,10 +192,27 @@ def add_routes(app: FastAPI, core: Core, port: int) -> None:
 
     # ── installers ──────────────────────────────────────────────────────
 
+    def paired(name: str, code: str) -> dict | None:
+        pair = pairing.get(name)
+        return pair if pair and time.monotonic() < pair["until"] and hmac.compare_digest(
+            pair["code"].encode(), code.encode()) else None
+
+    def pair_up(h: HostRuntime) -> dict:
+        """A code for the command. It stays the same while it is valid."""
+        pair = pairing.get(h.name)
+        if not pair or time.monotonic() > pair["until"] - PAIRING_S / 2:
+            pair = pairing[h.name] = {"code": secrets.token_urlsafe(18), "token": secrets.token_urlsafe(32),
+                                      "until": time.monotonic() + PAIRING_S}
+        return pair
+
     def environment(name: str, h: HostRuntime, given: dict) -> dict[str, str]:
         host = h.cfg.host
         me = own_address(host.address)
         env = installers.options_of(name, given)
+        if given.get("remove"):
+            if not installers.INSTALLERS[name].get("remove"):
+                raise ValueError("this cannot be removed by a command")
+            return {"PROXY_IP": me, "REMOVE": "1"}
         if name == "host":
             key = public_key(core.cfg)
             if not key:
@@ -183,13 +224,22 @@ def add_routes(app: FastAPI, core: Core, port: int) -> None:
                 env["SSH_USER"] = host.ssh_user
         elif name == "docling":
             env["PROXY_IP"] = me
+        elif name == "helper":
+            pair = paired(h.name, str(given.get("code") or ""))
+            if not pair:
+                raise ValueError("this command is too old, make a new one in the web UI")
+            at = f"[{me}]" if ":" in me else me
+            env.update(PROXY_IP=me, HELPER_PORT=str(HELPER_PORT), HELPER_TOKEN=pair["token"], DONE_URL=(
+                f"http://{at}:{port}/install/helper/done?" + urlencode({"host": h.name, "code": pair["code"]})))
+            if host.ssh_user:
+                env["SSH_USER"] = host.ssh_user
         elif name == "basalt":
             env["LAN"] = installers.lan_of(me)
         return env
 
     @app.get("/api/installers")
     async def list_installers():
-        return {"installers": [{"name": n, **{k: s[k] for k in ("title", "text", "needs", "options")}}
+        return {"installers": [{"name": n, **{k: s[k] for k in ("title", "text", "needs", "options")}, "remove": s.get("remove", False)}
                                for n, s in installers.INSTALLERS.items()]}
 
     @app.post("/api/installers/{name}")
@@ -198,20 +248,27 @@ def add_routes(app: FastAPI, core: Core, port: int) -> None:
         h = runtime(str(data.get("host") or ""))
         if name not in installers.INSTALLERS or not h:
             return error(404, "no such installer or host")
-        given = data.get("options") if isinstance(data.get("options"), dict) else {}
+        given = dict(data.get("options") if isinstance(data.get("options"), dict) else {})
+        extra = {}
+        if data.get("remove") is True:
+            extra = {"remove": "1"}
+        elif name == "helper":
+            extra = {"code": pair_up(h)["code"]}
+        given.update(extra)
         try:
             opts = installers.options_of(name, given)
             environment(name, h, given)
             me = own_address(h.cfg.host.address)
         except (ValueError, OSError) as exc:
             return error(400, str(exc))
-        query = urlencode({"host": h.name, **opts})
+        query = urlencode({"host": h.name, **({} if "remove" in extra else opts), **extra})
         at = f"[{me}]" if ":" in me else me
         return {"command": f"curl -fsS 'http://{at}:{port}/install/{name}.sh?{query}' | sudo bash"}
 
     @app.get("/install/{file}")
     async def install(file: str, request: Request):
-        """Open without a login: `curl` on the host has none, and nothing here is secret."""
+        """Open without a login: `curl` on the host has none. Nothing here is
+        secret but the helper's token, which takes the code from the web UI."""
         name, _, kind = file.partition(".")
         if name not in installers.INSTALLERS:
             return error(404, "no such installer")
@@ -227,3 +284,26 @@ def add_routes(app: FastAPI, core: Core, port: int) -> None:
             return error(400, str(exc))
         at = f"[{me}]" if ":" in me else me
         return PlainTextResponse(installers.script(name, f"http://{at}:{port}", env))
+
+    @app.post("/install/helper/done")
+    async def helper_done(host: str = "", code: str = ""):
+        """The installer on the host says that the helper runs: try it and use it."""
+        pair, h = paired(host, code), runtime(host)
+        if not pair or not h:
+            return PlainTextResponse("The proxy does not know this command any more, make a new one.\n", 403)
+        address = h.cfg.host.address
+        url = f"http://[{address}]:{HELPER_PORT}" if ":" in address else f"http://{address}:{HELPER_PORT}"
+        try:
+            r = await core.client.get(url + "/status", timeout=8, headers={"authorization": f"Bearer {pair['token']}"})
+            why = "" if r.status_code == 200 else f"it answered {r.status_code}"
+        except httpx.HTTPError as exc:
+            why = type(exc).__name__
+        if why:
+            return PlainTextResponse(f"The helper runs, but the proxy cannot reach {url} ({why}). "
+                                     "Is there a firewall?\n", 502)
+        try:
+            await change_settings(lambda s: s["hosts"][host].update(agent_url=url, agent_token=pair["token"]))
+        except (ValueError, OSError) as exc:
+            return PlainTextResponse(f"The proxy could not store its settings: {exc}\n", 500)
+        pairing.pop(host, None)
+        return PlainTextResponse("The proxy is connected to the helper.\n")

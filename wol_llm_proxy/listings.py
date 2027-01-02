@@ -133,10 +133,28 @@ class Listings:
             await self._collect(ollamas, {host}, "/api/tags", "models", "tags_by_upstream", 10)
         await self._collect([u for u in ups if u.list_models], {host}, "/v1/models", "data", "models_by_upstream", 5)
 
+    async def _told(self, host) -> tuple[dict[str, dict], set[str]]:
+        """Loaded models of the engines that report it themselves, and which
+        engines those are."""
+        ups = [u for u in host.cfg.upstreams.values() if u.enabled and u.kind != "ollama" and u.list_models]
+        out: dict[str, dict] = {}
+        tell = set()
+        answers = await asyncio.gather(*(self.core.fetch_json(u, "GET", "/v1/models", t=2) for u in ups))
+        for u, (code, data) in zip(ups, answers):
+            models = data.get("data") if code == 200 and isinstance(data, dict) else None
+            for m in models if isinstance(models, list) else []:
+                status = m.get("status") if isinstance(m, dict) else None
+                if not isinstance(status, dict) or "value" not in status:
+                    continue
+                tell.add(u.name)
+                if status["value"] == "loaded" and m.get("id"):
+                    out[m["id"]] = {"host": host.name, "upstream": u.name, "asleep": bool(m.get("asleep"))}
+        return out, tell
+
     async def loaded(self) -> dict[str, dict]:
-        """Models in memory: id → host, upstream, asleep. For every engine:
-        Ollama from its /api/ps, the others (Basalt, which has no such listing)
-        from what the proxy last sent them. With `idle_sleep_s` an engine's model
+        """Models in memory: id → host, upstream, asleep, vram (bytes, Ollama).
+        Ollama from its /api/ps, others from the status in their model list
+        (Basalt, llama.cpp), else from what the proxy last sent them. With `idle_sleep_s` an engine's model
         idle that long is loaded but asleep (VRAM freed by the engine, kept in
         RAM). Host asleep: nothing loaded."""
         out: dict[str, dict] = {}
@@ -151,9 +169,14 @@ class Listings:
                 for m in ((data or {}).get("models") or []) if code == 200 else []:
                     for key in (m.get("name"), m.get("model")):
                         if key:
-                            out[key] = {"host": host.name, "upstream": u.name, "asleep": False}
+                            out[key] = {"host": host.name, "upstream": u.name, "asleep": False,
+                                        "vram": m.get("size_vram")}
+            told = await self._told(host)
+            out.update(told[0])
             for name, rec in list(host.gpu.served.items()):
                 u = host.cfg.upstreams.get(name)
+                if name in told[1]:
+                    continue
                 if u is None or not await host.power.service_healthy(u, timeout=2):
                     host.gpu.served.pop(name, None)   # stopped (idle stop, crash): nothing in memory
                     continue

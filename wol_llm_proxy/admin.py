@@ -15,10 +15,11 @@ from . import admin_hosts, admin_models, connect
 from .activity import usage as usage_of
 from .auth import SESSION_S, Auth
 from .control import host_status
-from .core import Core
+from .core import Core, HostRuntime
 from .http import error, json_body
 from .listings import Listings
 from .presets import PRESETS, preset_of
+from .power import utcnow
 from .settings import Conflict, Settings, needs_restart
 
 log = logging.getLogger("wol_llm_proxy.admin")
@@ -36,12 +37,45 @@ HEADERS = {
 }
 
 
+def what_runs(h: HostRuntime, status: dict, loaded: dict[str, dict], usage: dict | None) -> list[dict]:
+    """Every service of a host: what it is doing, its models in memory, its
+    graphics memory, and the requests it is answering."""
+    apps = ((usage or {}).get("gpu") or {}).get("apps") or []
+    running = list(h.core.activity.running.values())
+    out = []
+    for u in h.cfg.upstreams.values():
+        if not u.enabled:
+            continue
+        models = {m: x for m, x in loaded.items() if x["host"] == h.name and x["upstream"] == u.name}
+        work = [r for r in running if r.get("service") == u.name]
+        vram = sum(a.get("vram_gb") or 0 for a in apps if u.systemd_unit and a.get("unit") == u.systemd_unit)
+        if h.power.inflight_by.get(u.name):
+            state = "working"
+        elif status["services"].get(u.name) != "up":
+            state = "stopped"
+        elif models:
+            state = "asleep" if all(x["asleep"] for x in models.values()) else "loaded"
+        else:
+            state = "ready"
+        out.append({"service": u.name, "state": state, "models": list(models), "vram_gb": round(vram, 1) or None,
+                    "requests": [{"model": r["model"] if "model" in r else "", "key": r["key"], "ip": r["ip"],
+                                  "seconds": round(utcnow().timestamp() - r["at"])} for r in work]})
+    return out
+
+
 def create_admin_app(core: Core, auth: Auth, settings: Settings, port: int = 8484, restart=None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     listings = Listings(core)
     #: The config the ports were opened with.
     started = core.cfg
     saving = asyncio.Lock()
+
+    async def change_settings(change) -> None:
+        """A change the proxy makes itself. `change` gets the settings."""
+        async with saving:
+            now = settings.read()
+            change(now["settings"])
+            core.apply(settings.save(now["settings"], now["revision"]))
 
     async def learn_models() -> None:
         """New services: ask at once which models they have."""
@@ -108,8 +142,8 @@ def create_admin_app(core: Core, auth: Auth, settings: Settings, port: int = 848
         states, loaded, usage = await asyncio.gather(
             asyncio.gather(*(host_status(core.hosts[n]) for n in names)), listings.loaded(),
             asyncio.gather(*(usage_of(core.hosts[n]) for n in names)))
-        return {"hosts": [{
-            **s, "name": n, "label": core.cfg.hosts[n].label or n, "address": core.cfg.hosts[n].address,
+        return {"revision": settings.revision(), "hosts": [{
+            **s, "name": n, "now": what_runs(core.hosts[n], s, loaded, use), "label": core.cfg.hosts[n].label or n, "address": core.cfg.hosts[n].address,
             "usage": use,
             "can_wake": bool(core.cfg.hosts[n].mac), "can_shut_down": bool(core.cfg.hosts[n].ssh_user),
             "loaded": [{"model": m, "upstream": x["upstream"], "asleep": x["asleep"]}
@@ -158,22 +192,28 @@ def create_admin_app(core: Core, auth: Auth, settings: Settings, port: int = 848
     async def connect_info(request: Request):
         return connect.describe(core.cfg, request.url.hostname or core.cfg.listen_host)
 
-    admin_hosts.add_routes(app, core, port)
+    admin_hosts.add_routes(app, core, port, change_settings)
     admin_models.add_routes(app, core, listings)
 
     # ── what happened ───────────────────────────────────────────────────
 
+    def key_names() -> list[str]:
+        """Of today's keys, and of deleted ones that are still in the log."""
+        names = {k["name"] for k in core.keys.list()} | set(core.activity.keys())
+        return sorted(names - {""}, key=str.lower) + [""]
+
     @app.get("/api/history")
-    async def history(hours: float = 24):
-        return core.activity.history(min(max(hours, 0.1), 24 * 31))
+    async def history(hours: float = 24, key: str | None = None):
+        """`key`: the name of an API key; empty: requests without one."""
+        return {**core.activity.history(min(max(hours, 0.1), 24 * 31), key=key), "keys": key_names()}
 
     @app.get("/api/log")
-    async def request_log(before: int | None = None, find: str = ""):
-        return {"requests": core.activity.log(before, find.strip()[:100])}
+    async def request_log(before: int | None = None, find: str = "", key: str | None = None):
+        return {"requests": core.activity.log(before, find.strip()[:100], key=key), "keys": key_names()}
 
     @app.get("/api/clients")
-    async def clients(hours: float = 24):
-        return {"clients": core.activity.clients(min(max(hours, 0.1), 24 * 366))}
+    async def clients(hours: float = 24, key: str | None = None):
+        return {"clients": core.activity.clients(min(max(hours, 0.1), 24 * 366), key), "keys": key_names()}
 
     # ── API keys of the clients ─────────────────────────────────────────
 

@@ -1,5 +1,6 @@
 """`/proxy/...`: status and power control for other programs (bearer token).
-Without `?host=` they mean the first host, as before there were several."""
+Programs need not know the hosts. Without `?host=` a shutdown means every host
+that is set to obey it (`remote_shutdown`), everything else the preferred host."""
 
 from __future__ import annotations
 
@@ -81,7 +82,8 @@ def add_routes(app: FastAPI, core: Core) -> None:
 
     def runtime(request: Request) -> HostRuntime | None:
         name = request.query_params.get("host")
-        return core.hosts.get(name) if name else next(iter(core.hosts.values()), None)
+        return core.hosts.get(name) if name else min(
+            core.hosts.values(), key=lambda h: h.cfg.host.priority, default=None)
 
     def guarded(handler):
         """Token, then the host; the handler gets both."""
@@ -103,7 +105,7 @@ def add_routes(app: FastAPI, core: Core) -> None:
         all_ = dict(zip(names, await asyncio.gather(*(host_status(core.hosts[n], services) for n in names))))
         if not all_:
             return NO_HOST
-        first = all_[names[0]]
+        first = all_[runtime(request).name]
         if len(all_) == 1:
             return first
         return {**first, "hosts": all_, "inflight": core.inflight,
@@ -137,19 +139,36 @@ def add_routes(app: FastAPI, core: Core) -> None:
             return error(503, "host did not answer within the wake timeout", result=result)
         return {"result": result, "woken_by_proxy": power.state()["wol_active"]}
 
-    @app.post("/proxy/shutdown")
-    @guarded
-    async def shutdown(request: Request, h: HostRuntime):
+    async def shut_down(h: HostRuntime, opts: dict) -> tuple[str, str]:
+        """Result and, if it failed, the reason."""
         if not await h.power.host_reachable():
-            return {"result": "already_off"}
-        opts = await json_body(request)
+            return "already_off", ""
         # "force": the caller was told that someone may be using the host.
         ok, why = await h.power.manual_shutdown(force=opts.get("force") is True, by=_text(opts, "by"))
-        if ok:
-            return {"result": "shutdown"}
-        if why == "in use":
-            return error(409, "someone is active at the host's seat — not shutting down", result="in_use")
-        return error(502, f"shutdown failed: {why}", result="failed")
+        return ("shutdown", "") if ok else ("in_use", "") if why == "in use" else ("failed", why)
+
+    @app.post("/proxy/shutdown")
+    async def shutdown(request: Request):
+        no = refuse(request)
+        if no:
+            return no
+        name = request.query_params.get("host")
+        if name and name not in core.hosts:
+            return error(404, "no such host")
+        hosts = [h for n, h in core.hosts.items() if h.cfg.host.remote_shutdown and name in (None, "", n)]
+        if not hosts:
+            return error(403, "programs may not shut down this host" if name else
+                         "no host is set to shut down on this command", result="not_allowed")
+        opts = await json_body(request)
+        done = dict(zip([h.name for h in hosts], await asyncio.gather(*(shut_down(h, opts) for h in hosts))))
+        results = [r for r, _ in done.values()]
+        more = {"hosts": {n: r for n, (r, _) in done.items()}} if len(core.hosts) > 1 else {}
+        if "failed" in results:
+            why = "; ".join(w for _, w in done.values() if w)
+            return error(502, f"shutdown failed: {why}", result="failed", **more)
+        if "in_use" in results:
+            return error(409, "someone is active at the host's seat — not shutting down", result="in_use", **more)
+        return {"result": "shutdown" if "shutdown" in results else "already_off", **more}
 
     @app.put("/proxy/timer")
     @guarded

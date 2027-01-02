@@ -16,7 +16,7 @@ PRESETS: dict[str, dict] = {
     "basalt": {
         "title": "Basalt", "text": "Large models on RTX 50 cards, takes turns with Ollama", "port": 8090, "needs_key": True,
         "settings": {"health_path": "/health", "systemd_unit": "basalt.service", "routes": OPENAI_CHAT,
-                     "release": "POST /sleep", "acquire": "POST /wake", "idle_sleep_s": 300},
+                     "release": "POST /sleep", "acquire": "POST /wake"},
         "shares_gpu_with": ["ollama", "strata"]},
     "strata": {
         "title": "Strata", "text": "One large model, takes turns with Ollama", "port": 8080, "needs_key": True,
@@ -31,7 +31,7 @@ PRESETS: dict[str, dict] = {
         "settings": {"health_path": "/health", "systemd_unit": "qwen3-tts.service", "routes": ["/v1/audio/speech"],
                      "model_match": ["qwen3-tts*"], "idle_stop_minutes": 10, "stop_for_ctx_above": 65536}},
     "docling": {
-        "title": "docling", "text": "Reads PDFs, with OCR", "port": 5001,
+        "title": "Docling", "text": "docling-serve: reads PDFs and Office files, with OCR", "port": 5001,
         "settings": {"health_path": "/health", "systemd_unit": "docling.service", "listen_port": 5001,
                      "quiet_paths": ["/health"], "list_models": False}},
 }

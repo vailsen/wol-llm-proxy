@@ -1,10 +1,15 @@
 <script>
+  import KeyFilter from './KeyFilter.svelte'
   import Lanes from './Lanes.svelte'
   import Lines from './Lines.svelte'
   import { api, app, hostLabel, titleOf } from './state.svelte.js'
   const ranges = { '1 hour': 1, '24 hours': 24, '7 days': 168 }
-  let range = $state(localStorage.getItem('range') in ranges ? localStorage.getItem('range') : '24 hours'), d = $state.raw(null)
-  const load = () => api(`history?hours=${ranges[range]}`).then((x) => (d = x)).catch(() => {})
+  let range = $state(localStorage.getItem('range') in ranges ? localStorage.getItem('range') : '24 hours'), d = $state.raw(null), key = $state(null)
+  let turn = 0
+  const load = () => {
+    const mine = ++turn
+    return api(`history?hours=${ranges[range]}${key === null ? '' : `&key=${encodeURIComponent(key)}`}`).then((x) => { if (mine === turn) d = x }).catch(() => {})
+  }
   $effect(() => {
     localStorage.setItem('range', range)
     load()
@@ -24,7 +29,8 @@
 {#if d}
   {@const t = { from: d.from, to: d.to, step: d.step }}
   <section class="sec">
-    <div class="row sp"><h2>Load and activity</h2><div class="tabs">{#each Object.keys(ranges) as r}<button aria-pressed={r === range} onclick={() => (range = r)}>{r}</button>{/each}</div></div>
+    <div class="row sp"><h2>Load and activity</h2><div class="row"><KeyFilter bind:value={key} names={d.keys} /><div class="tabs">{#each Object.keys(ranges) as r}<button aria-pressed={r === range} onclick={() => (range = r)}>{r}</button>{/each}</div></div></div>
+    {#if key !== null}<p class="m">Services at work and answer speed show only {key ? `the key “${key}”` : 'requests without a key'}. Load, memory and heat are always those of the whole PC.</p>{/if}
     <div class="panel stack"><h3>Services at work</h3><Lanes lanes={d.lanes} rows={services} from={d.from} to={d.to} /></div>
     <div class="two">
       {#each app.overview.hosts as h (h.name)}

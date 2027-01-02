@@ -7,7 +7,7 @@
 #   KEY      add the proxy's public key to ~$SSH_USER/.ssh/authorized_keys (restricted to the proxy's IP)
 #   SUDOERS  install gpu-host/sudoers-wol-llm-proxy as /etc/sudoers.d/wol-llm-proxy (validated by visudo)
 #   WOL      make Wake-on-LAN (magic packet) persistent on the wired NetworkManager connection
-#   FIREWALL ufw: allow the proxy to reach the services' ports
+#   FIREWALL ufw or firewalld: allow the proxy to reach the services' ports
 #
 # UNITS  services the proxy may start and stop (default: all it knows)
 # PORTS  ports for the firewall rule
@@ -95,6 +95,15 @@ if [ -z "${SKIP_FIREWALL:-}" ] && command -v ufw >/dev/null && ufw status | grep
     ufw allow from "$PROXY_IP" to any port "$port" proto tcp comment "wol-llm-proxy" >/dev/null
   done
   echo "[firewall] ufw: $PORTS allowed from $PROXY_IP"
+fi
+
+if [ -z "${SKIP_FIREWALL:-}" ] && command -v firewall-cmd >/dev/null && firewall-cmd -q --state; then
+  family=ipv4; case "$PROXY_IP" in *:*) family=ipv6;; esac
+  for port in $PORTS; do
+    firewall-cmd -q --permanent --add-rich-rule="rule family=$family source address=$PROXY_IP port port=$port protocol=tcp accept"
+  done
+  firewall-cmd -q --reload
+  echo "[firewall] firewalld: $PORTS allowed from $PROXY_IP"
 fi
 
 if [ -n "${WITH_SPEACHES:-}" ]; then

@@ -1,7 +1,7 @@
 <script>
   import Dialog from '../Dialog.svelte'
   import Switch from '../Switch.svelte'
-  import { api, app, copy, lines, save, titleOf, toast } from '../state.svelte.js'
+  import { api, app, copy, hostLabel, lines, save, titleOf, toast } from '../state.svelte.js'
   let info = $state(null), keys = $state([]), group = $state('All'), dialog = $state(null)
   let name = $state(''), services = $state([]), error = $state(''), trusted = $state('')
   const required = $derived(!!app.settings.access?.require_api_key)
@@ -54,10 +54,12 @@
 
   <section class="sec"><h2>Endpoints</h2>
     <div class="tabs">{#each groups as g}<button aria-pressed={g === group} onclick={() => (group = g)}>{g}</button>{/each}</div>
-    {#if group === 'Documents'}<p class="m">docling has a port of its own. The proxy wakes the host and passes everything on that port to docling-serve unchanged, so any program that speaks docling-serve can use it.</p>{/if}
+    {#if group === 'Documents'}<p class="m">docling has a port of its own. The proxy wakes the host and passes everything on that port to docling-serve unchanged, so any program that speaks docling-serve can use it. These are docling-serve's official endpoints. Only the port decides: on the port for models, the proxy does not know them.</p>{/if}
+    {#if group === 'Proxy'}<p class="m">For a button in a dashboard, a script or Home Assistant. Programs need not know which hosts there are. They send the control token, made under <a href="#Settings">Settings</a>, as “Authorization: Bearer …”.</p>
+      <p class="m">{info.obey_shutdown.length ? `Shut down reaches: ${info.obey_shutdown.map(hostLabel).join(', ')}.` : 'No host allows a shutdown by programs.'} You choose this for each host under <a href="#Hosts">Hosts</a>.{#if info.hosts.length > 1} To mean one host, add ?host= and its name: {info.hosts.join(', ')}.{/if}</p>{/if}
     <div class="list">{#each info.endpoints.filter((e) => group === 'All' || e.group === group) as e (e.base + e.path)}
       <details>
-        <summary><span class="meth">{e.method}</span><code><b>{e.path}</b></code><span class="m grow">{e.text}</span><span class="tag">{!e.available ? 'No service for it' : e.wakes ? 'Wakes a host' : 'Never wakes'}</span></summary>
+        <summary><span class="meth">{e.method}</span><code>{#if e.group === 'Documents'}:{e.base.split(':').pop()}{/if}<b>{e.path}</b></code><span class="m grow">{e.text}</span><span class="tag">{!e.available ? 'No service for it' : e.wakes ? 'Wakes a host' : 'Never wakes'}</span></summary>
         {#if e.services.length}<p class="m" style="margin-top:12px">Answered by: {e.services.map(titleOf).join(', ')}</p>{/if}
         <pre>{example(e)}</pre><button style="margin-top:10px" onclick={() => copy(example(e))}>Copy</button>
       </details>

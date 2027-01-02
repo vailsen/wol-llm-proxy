@@ -55,6 +55,9 @@ class HostConfig:
     #: stream or a coding agent runs; no automatic shutdown while it does.
     agent_url: str = ""
     agent_token: str = ""
+    #: Does `POST /proxy/shutdown` without `?host=` mean this host too? Programs
+    #: need not know which hosts there are, so it is decided here.
+    remote_shutdown: bool = True
 
 
 @dataclass
@@ -125,6 +128,7 @@ class Upstream:
     #: The engine frees its VRAM on its own after this many seconds unused
     #: (Basalt's `idle-sleep`). Only for the status `/v1/models` gives each
     #: model: one idle longer is marked "asleep" (kept in RAM, back in seconds).
+    #: Not needed for an engine that reports this itself, as Basalt does.
     idle_sleep_s: float | None = None
     #: A port of its own on the proxy for this upstream: every request arriving
     #: there goes to it, whatever the path (an API that is no LLM, e.g.

@@ -1,10 +1,14 @@
 <script>
   import Dialog from '../Dialog.svelte'
+  import Spin from '../Spin.svelte'
   import { api, app, hostLabel, titleOf, toast } from '../state.svelte.js'
-  let d = $state({ models: [], downloads: [] }), ready = $state(false), dialog = $state(null), error = $state(''), busy = $state(false)
+  let d = $state({ models: [], downloads: [] }), ready = $state(false), dialog = $state(null), error = $state(''), busy = $state(false), asking = $state(false)
   let service = $state(''), model = $state(''), name = $state(''), context = $state(32768)
   const ollamas = $derived(Object.entries(app.settings.upstreams).filter(([n, u]) => u.enabled !== false && (u.kind === 'ollama' || (!u.kind && n.startsWith('ollama')))).map(([n]) => n))
-  const load = () => api('models').then((x) => { d = x; ready = true }).catch((e) => toast(e.message))
+  const load = () => {
+    asking = true
+    return api('models').then((x) => { d = x; ready = true }).catch((e) => toast(e.message)).finally(() => (asking = false))
+  }
   const running = $derived(d.downloads.some((j) => j.state === 'running'))
   $effect(() => { load(); const t = setInterval(() => { if (!document.hidden) load() }, running ? 2000 : 15000); return () => clearInterval(t) })
   const gb = (b) => (b / 1e9).toFixed(1) + ' GB'
@@ -18,7 +22,7 @@
   const groups = $derived(Object.keys(app.settings.upstreams).map((s) => [s, d.models.filter((m) => m.service === s)]).filter(([, ms]) => ms.length))
 </script>
 
-<div class="head"><h1>Models</h1>{#if ollamas.length}<button class="p" onclick={() => open('pull')}>Download a model</button>{/if}</div>
+<div class="head"><h1>Models</h1>{#if ready && asking && !running}<Spin text="Updating…" />{/if}{#if ollamas.length}<button class="p" onclick={() => open('pull')}>Download a model</button>{/if}</div>
 {#if d.downloads.length}<section class="sec" style="margin:0 0 30px"><h2>Downloads</h2><div class="list">{#each d.downloads as j (j.id)}
   <div class="row sp"><div class="grow"><h3>{j.model}</h3><small>{j.state === 'running' ? (j.total ? `${gb(j.done)} of ${gb(j.total)}` : j.status || 'Starting') : j.state === 'done' ? 'Done' : j.state === 'cancelled' ? 'Cancelled. Downloading it again continues where it stopped.' : `Failed: ${j.error}`}</small>
     {#if j.state === 'running' && j.total}<div class="bar"><i style="width:{(j.done / j.total) * 100}%"></i></div>{/if}</div>
@@ -29,7 +33,7 @@
       {#if m.loaded}<span class="tag ok">In memory</span>{/if}
       {#if m.can_change}<button class="t" onclick={() => open('variant', m)}>Context size</button><button class="t" onclick={() => open('delete', m)}>Delete</button>{/if}</div>{/each}</div>
     {#if !models[0].can_change}<p class="m">Managed on the host itself for now.</p>{/if}</section>
-{:else}{#if ready}<div class="panel empty"><h2>No models known yet</h2><p class="m">They appear as soon as a host with a service is on.</p></div>{/if}{/each}
+{:else}{#if !ready}<Spin text="Asking the services for their models…" />{:else}<div class="panel empty"><h2>No models known yet</h2><p class="m">They appear as soon as a host with a service is on.</p></div>{/if}{/each}
 
 {#if dialog?.kind === 'pull'}
   <Dialog title="Download a model" close={() => (dialog = null)}><form class="stack" onsubmit={(e) => { e.preventDefault(); run('pull', { service, model: model.trim() }, 'Download started. The host stays on for it.') }}>

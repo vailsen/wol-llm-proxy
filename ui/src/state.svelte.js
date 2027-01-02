@@ -34,6 +34,12 @@ export async function refresh() {
   try {
     app.overview = await api('overview')
     app.offline = false
+    // Changed elsewhere, such as by a helper that just connected.
+    const mine = app.revision
+    if (app.settings && mine !== app.overview.revision) {
+      const data = await api('settings')
+      if (app.revision === mine) take(data)   // else saved here meanwhile
+    }
   } catch (e) {
     if (!(e instanceof ApiError)) app.offline = true
   }

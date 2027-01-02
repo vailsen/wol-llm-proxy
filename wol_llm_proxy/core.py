@@ -22,6 +22,8 @@ from .power import PowerManager
 
 log = logging.getLogger("wol_llm_proxy.core")
 
+#: How long the proxy's own calls wait for a connection.
+CONNECT_S = 1.0
 TIMEOUT = httpx.Timeout(connect=10.0, read=900.0, write=120.0, pool=10.0)
 
 
@@ -118,11 +120,13 @@ class Core:
 
     async def fetch_json(self, up: Upstream, method: str, path: str, body: bytes | None = None,
                          t: float = 10.0) -> tuple[int, dict | None]:
-        """A call of the proxy itself. Status 0: no answer."""
+        """A call of the proxy itself. Status 0: no answer. A stopped service
+        behind a firewall does not even refuse: give up on it quickly."""
         try:
             headers = {**up.auth_headers(), **({"content-type": "application/json"} if body else {})}
             r = await self.client.request(method, up.base_url.rstrip("/") + path, content=body,
-                                          headers=headers or None, timeout=t)
+                                          headers=headers or None,
+                                          timeout=httpx.Timeout(t, connect=min(t, CONNECT_S)))
             try:
                 return r.status_code, r.json()
             except ValueError:

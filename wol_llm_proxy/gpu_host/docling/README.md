@@ -1,14 +1,15 @@
 # docling-serve on the GPU host
 
-PDF reading (text layer, layout, tables, OCR of scans) for PaperlessBrain's
-"Hybrid" ingestion profile ([PaperlessBrain](https://github.com/vailsen/paperless-brain)). Runs on the
-GPU host's **CPU** — ~1.9 s a page on a Ryzen 9950X3D, with
-no fight over the card that Ollama and Basalt take turns on.
+Reads PDFs and Office files (text, layout, tables, OCR of scans). This is docling-serve, Docling as a server with its
+standard HTTP API, so any program that speaks it can use the proxy's port for it.
+
+The web UI makes the command (Services, "Install on a host"), and another one that removes it again. By hand:
 
 ```
-sudo PROXY_IP=192.168.1.10 ./install-docling.sh   # venv in /opt/docling, models in /var/lib/docling
-# add OCR_LANGS="en de fr" for other OCR languages (default: en)
-sudo systemctl start docling.service
+sudo PROXY_IP=192.168.1.10 ./install-docling.sh   # program in /opt/docling, models in /var/lib/docling
+# DEVICE=nvidia          on the graphics card instead of the processor: several times faster, about 4 GB of its memory
+# OCR_LANGS="en de fr"   other OCR languages (default: en)
+# REMOVE=1               remove everything again
 ```
 
 Then, in order:

@@ -180,7 +180,7 @@ Each is an upstream in the config, off by default. Installers are in `gpu-host/`
 
 - `GET /proxy/status` (`?services=false` skips the health checks, which cost up to 2 s when a service is stopped) → `{"host": "asleep|waking|up|shutting_down", "woken_by_proxy", "last_activity", "idle_profile", "idle_minutes", "inflight", "gpu_holder", "services": {"ollama": "up|down|disabled", …}, "last_error", "last_shutdown_reason", "shutdown_retry_at", "shutdown_at", "holds"}`
 - `POST /proxy/wake` (Bearer token) → wake; without a body it counts as woken by the proxy if the host was off. `{"mode": "manual"}`: no idle shutdown; `"hours": 5` sets the timer; `"wait": false` answers `202` at once.
-- `POST /proxy/shutdown` (Bearer token) → manual shutdown with the same logind safeguard (`409` if someone is at the seat). A locked session is nobody at the seat. `{"force": true}` skips the check.
+- `POST /proxy/shutdown` (Bearer token) → manual shutdown with the same logind safeguard (`409` if someone is at the seat). A locked session is nobody at the seat. `{"force": true}` skips the check. Without `?host=` it reaches every host that allows it (`remote_shutdown`, on by default; "Programs may shut it down" in the web UI).
 - `PUT /proxy/timer` `{"hours": 2}` or `{"extend_hours": 1}`, `DELETE /proxy/timer` → shutdown timer (at most 48 h). It skips the seat check; a request in flight, a hold or a busy host postpones it. It is void once the host has been off for 5 minutes.
 - `PUT /proxy/hold/{name}` `{"hours": 12, "why": "…"}`, `DELETE /proxy/hold/{name}` → no idle shutdown and no timer while a hold is active (at most 24 h).
 - `GET /proxy/events` → power log, newest first: `at`, `action`, `by`, `why`. Bodies of the calls above take `"by"`.

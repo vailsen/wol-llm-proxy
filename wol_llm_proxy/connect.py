@@ -30,9 +30,16 @@ CATALOGUE = [
     ("Speech", "POST", "/v1/audio/transcriptions", "Speech to text", "Send an audio file as a form field.", True, None),
     ("Speech", "POST", "/v1/audio/speech", "Text to speech", "Returns audio.", True,
      {"model": "MODEL", "input": "Hello", "voice": "ryan"}),
-    ("Proxy", "GET", "/proxy/status", "Status", "Is a host asleep, waking or up. Open to everyone.", False, None),
-    ("Proxy", "POST", "/proxy/wake", "Wake", "Needs the control token.", True, {"mode": "manual", "hours": 3}),
-    ("Proxy", "POST", "/proxy/shutdown", "Shut down", "Needs the control token.", False, {}),
+    ("Proxy", "GET", "/proxy/status", "Status", "Is a host asleep, waking or up. Needs no token.", False, None),
+    ("Proxy", "POST", "/proxy/shutdown", "Shut down", "Shuts down every host that allows it in its settings. Answers "
+     "409 while somebody is using the PC; {\"force\": true} does it anyway.", False, {"by": "my dashboard"}),
+    ("Proxy", "POST", "/proxy/wake", "Wake", "Wakes the preferred host. mode manual: it stays on; hours: for that long. "
+     "An empty body: it sleeps again when unused.", True, {"mode": "manual", "hours": 3}),
+    ("Proxy", "PUT", "/proxy/timer", "Timer", "Shuts the host down in so many hours. DELETE cancels it.", False,
+     {"hours": 2}),
+    ("Proxy", "PUT", "/proxy/hold/my-job", "Hold", "Keeps the host on for a job with a name of your choice, for at most "
+     "24 hours. DELETE ends it.", False, {"hours": 6, "why": "training"}),
+    ("Proxy", "GET", "/proxy/events", "Events", "When the host was woken and shut down, by whom and why.", False, None),
 ]
 #: docling-serve on its own port. Only the common ones: the port passes every
 #: path of docling-serve through.
@@ -70,6 +77,8 @@ def describe(cfg: Config, hostname: str) -> dict:
             {"for": "Anthropic-compatible programs", "url": base},
             *({"for": u.name, "url": f"http://{host}:{u.listen_port}"} for u in ups if u.listen_port),
         ],
+        "hosts": list(cfg.hosts),
+        "obey_shutdown": [n for n, h in cfg.hosts.items() if h.remote_shutdown],
         "require_api_key": cfg.access.require_api_key,
         "endpoints": [
             {"group": g, "method": m, "path": p, "title": t, "text": d, "wakes": w, "example": x,

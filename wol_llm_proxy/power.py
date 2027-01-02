@@ -283,7 +283,7 @@ class PowerManager:
 
     async def service_healthy(self, up: Upstream, timeout: float = 3.0) -> bool:
         try:
-            async with httpx.AsyncClient(timeout=timeout) as c:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=min(timeout, 1.0))) as c:
                 r = await c.get(up.base_url.rstrip("/") + up.health_path, headers=up.auth_headers())
                 return r.status_code < 500
         except Exception:

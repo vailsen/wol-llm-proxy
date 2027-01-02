@@ -77,7 +77,6 @@
         <label class="f">systemd unit<input type="text" bind:value={v.systemd_unit} /><small class="m">To start and stop it over SSH</small></label>
         <label class="f">How it frees the card<input type="text" bind:value={v.release} placeholder="automatic" /><small class="m">For taking turns. unload: Ollama drops its models. stop: the program is stopped. Or a call like POST /sleep. Empty: unload for Ollama, else stop</small></label>
         <label class="f">Call before it loads again<input type="text" bind:value={v.acquire} placeholder="POST /wake" /><small class="m">For a service that was put to sleep</small></label>
-        <label class="f">Sleeps by itself after (seconds)<input type="number" bind:value={v.idle_sleep_s} /><small class="m">Only tells the proxy what the service does anyway, to show “asleep”</small></label>
         <label class="f">Gives way to models above this context<input type="number" bind:value={v.stop_for_ctx_above} /><small class="m">Stops this service before Ollama loads a model with more context than this, as both would not fit. Empty: never</small></label>
         <label class="f">A port of its own on the proxy<input type="number" bind:value={v.listen_port} /><small class="m">Everything on that port goes to this service, whatever the path. For services that are no language model</small></label>
         <label class="f">Paths on that port that never wake<textarea rows="2" bind:value={v.quiet_paths}></textarea><small class="m">For health checks, so that they do not keep the host on</small></label>

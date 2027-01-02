@@ -164,3 +164,19 @@ def test_what_is_installed(ui, fake, monkeypatch):  # noqa: F811
     assert by["ollama"]["running"] and by["ollama"]["connected"] and not by["docling"]["running"]
     assert by["docling"]["installed"] and not by["strata"]["installed"]
     assert d["ollama_models"] == "/data/models" and d["free_gb"] == 2
+
+
+def test_only_one_api_key(tmp_path):
+    from wol_llm_proxy.activity import Activity
+    a = Activity(tmp_path / "h.db")
+    now = time.time()
+    for key, service, tps in (("Chat", "ollama", 50), ("", "basalt", 90), ("Chat", "basalt", 100)):
+        a.add({"at": now - 60, "dur": 5, "ip": "10.0.0.1", "key": key, "service": service, "status": 200, "tps": tps})
+    a.running[1] = {"at": now, "service": "speaches", "key": ""}
+    assert set(a.history(1, key="Chat")["lanes"]) == {"ollama", "basalt"}
+    assert set(a.history(1, key="")["lanes"]) == {"basalt", "speaches"} and len(a.history(1)["lanes"]) == 3
+    assert a.history(1, key="Chat")["speed"]["basalt"][0]["tps"] == 100
+    assert [r["service"] for r in a.log(key="Chat")] == ["basalt", "ollama"] and len(a.log()) == 3
+    assert [r["service"] for r in a.log(key="Chat", find="oll")] == ["ollama"]
+    assert [c["key"] for c in a.clients(1, key="")] == [""] and a.keys() == ["", "Chat"]
+    a.close()

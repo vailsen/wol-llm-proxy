@@ -15,7 +15,8 @@ from pathlib import Path
 
 FILES = Path(__file__).parent / "gpu_host"
 
-#: name -> title, text, needs, folder ("" = the files at the top), command, uses uv, options
+#: name -> title, text, needs, folder ("" = the files at the top), command, uses uv, options,
+#: remove: run with REMOVE=1 it takes everything away again
 INSTALLERS: dict[str, dict] = {
     "host": {"title": "Access and wake-up", "folder": "", "run": "./setup-gpu-host.sh", "uv": False,
              "text": "Lets the proxy shut this host down and start its services, and switches Wake-on-LAN on.",
@@ -28,15 +29,32 @@ INSTALLERS: dict[str, dict] = {
                   "options": {"TTS_LANGUAGE": {"title": "Language", "default": "Auto", "choices": [
                       "Auto", "English", "German", "French", "Spanish", "Italian", "Portuguese", "Russian",
                       "Chinese", "Japanese", "Korean"]}}},
-    "docling": {"title": "docling", "folder": "docling", "run": "./install-docling.sh", "uv": True,
-                "text": "Reads PDFs on the processor, no graphics card needed.", "needs": "about 5 GB of disk",
-                "options": {"OCR_LANGS": {"title": "Languages in scans, such as: en de fr", "default": "en"}}},
+    "docling": {"title": "docling-serve", "folder": "docling", "run": "./install-docling.sh", "uv": True, "remove": True,
+                "text": "Reads PDFs and Office files. This is Docling as a server, with its standard API.",
+                "needs": "about 4 GB of disk, or 8 GB for the graphics card",
+                "options": {
+                    "DEVICE": {"title": "Runs on", "default": "cpu", "choices": {
+                        "cpu": "Processor", "nvidia": "NVIDIA graphics card"},
+                        "help": "The processor takes about 2 seconds a page and never competes with your models. The card "
+                                "is several times faster but needs about 4 GB of its memory while in use: then also "
+                                "tick “Takes turns” in the service's settings for engines that fill the card."},
+                    "OCR_LANGS": {"title": "Languages in scans, such as: en de fr", "default": "en"}}},
+    "helper": {"title": "Helper", "folder": "helper", "run": "./install-helper.sh", "uv": False, "remove": True,
+               "text": "Shows the proxy the load of this PC, which service uses the graphics card, and whether somebody "
+                       "is working here. It only reads and can change nothing.",
+               "needs": "Linux with systemd and Python 3.8 or newer. Load of the card: NVIDIA or AMD",
+               "options": {
+                   "WATCH_AGENTS": {"title": "Keep the PC on while Claude Code, OpenCode or Codex works",
+                                    "default": "yes", "choices": {"yes": "Yes", "no": "No"}},
+                   "BUSY_PROGRAMS": {"title": "Also keep it on while these programs run", "default": "",
+                                     "help": "Names separated by spaces, such as: blender ffmpeg. "
+                                             "A Sunshine stream always keeps it on."}}},
     "basalt": {"title": "Basalt", "folder": "basalt", "run": "./install-basalt.sh", "uv": False,
                "text": "Sets up the service and its key. Install the Basalt program itself first.",
                "needs": "NVIDIA RTX 50 card, the program basalt-inference",
                "options": {"MODELS_DIR": {"title": "Folder with the models", "default": "/srv/basalt-models"}}},
 }
-_VALUE = re.compile(r"^[A-Za-z0-9/._ -]{1,200}$")
+_VALUE = re.compile(r"^[A-Za-z0-9/._ -]{0,200}$")
 
 
 def archive(name: str) -> bytes:

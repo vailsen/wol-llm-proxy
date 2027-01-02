@@ -105,8 +105,18 @@ class Activity:
 
     # ── for the web UI ──────────────────────────────────────────────────
 
-    def history(self, hours: float, points: int = 180) -> dict:
-        """Load per host, speed per service, and when each service was in use."""
+    @staticmethod
+    def _of(key: str | None) -> tuple[str, list[str]]:
+        """SQL for one API key's requests. "": those without a key; None: all."""
+        return (" AND ifnull(key, '') = ?", [key]) if key is not None else ("", [])
+
+    def keys(self) -> list[str]:
+        """Names of the API keys in the log. "" stands for requests without one."""
+        return [r["key"] for r in self._read("SELECT DISTINCT ifnull(key, '') AS key FROM requests ORDER BY key")]
+
+    def history(self, hours: float, points: int = 180, key: str | None = None) -> dict:
+        """Load per host, speed per service, and when each service was in use.
+        With `key` the services' part is of its requests only."""
         now = time.time()
         start = now - hours * 3600
         step = max(float(SAMPLE_S), (now - start) / points)
@@ -118,10 +128,11 @@ class Activity:
             hosts[r.pop("host")].append({"at": start + (r.pop("b") + 0.5) * step, **r})
         speed: dict[str, dict[int, list]] = defaultdict(lambda: defaultdict(list))
         lanes: dict[str, list] = defaultdict(list)
-        rows = self._read("SELECT at, dur, service, tps FROM requests WHERE at + dur >= ? AND service != '' "
-                          "ORDER BY at", (start,))
+        only, name = self._of(key)
+        rows = self._read("SELECT at, dur, service, tps FROM requests WHERE at + dur >= ? AND service != ''"
+                          + only + " ORDER BY at", (start, *name))
         rows += [{"at": r["at"], "dur": now - r["at"], "service": r["service"], "tps": None}
-                 for r in self.running.values() if r.get("service")]
+                 for r in self.running.values() if r.get("service") and key in (None, r["key"])]
         for r in rows:
             begin, end = max(r["at"], start), r["at"] + r["dur"]
             lane = lanes[r["service"]]
@@ -136,10 +147,13 @@ class Activity:
             s: [{"at": start + (b + 0.5) * step, "tps": fmean(v)} for b, v in sorted(buckets.items())]
             for s, buckets in speed.items()}}
 
-    def log(self, before: int | None = None, find: str = "", limit: int = 100) -> list[dict]:
-        sql, values = "SELECT * FROM requests WHERE 1", []
+    def log(self, before: int | None = None, find: str = "", limit: int = 100,
+            key: str | None = None) -> list[dict]:
+        only, values = self._of(key)
+        sql = "SELECT * FROM requests WHERE 1" + only
         if before:
-            sql, values = sql + " AND id < ?", [before]
+            sql += " AND id < ?"
+            values.append(before)
         if find:
             like = "%" + re.sub(r"([%_\\])", r"\\\1", find) + "%"
             sql += " AND (" + " OR ".join(f"{c} LIKE ? ESCAPE '\\'" for c in (
@@ -147,11 +161,13 @@ class Activity:
             values += [like] * 6
         return self._read(sql + " ORDER BY id DESC LIMIT ?", [*values, limit])
 
-    def clients(self, hours: float) -> list[dict]:
+    def clients(self, hours: float, key: str | None = None) -> list[dict]:
+        only, name = self._of(key)
         return self._read(
             "SELECT ip, key, count(*) requests, sum(status IN (401, 403)) refused, max(at) last, min(at) first, "
             "sum(tokens_out) tokens_out, group_concat(DISTINCT nullif(service, '')) services "
-            "FROM requests WHERE at >= ? GROUP BY ip, key ORDER BY last DESC LIMIT 200", (time.time() - hours * 3600,))
+            "FROM requests WHERE at >= ?" + only + " GROUP BY ip, key ORDER BY last DESC LIMIT 200",
+            (time.time() - hours * 3600, *name))
 
 
 def _last(pattern: bytes, data: bytes) -> float | None:
@@ -232,7 +248,7 @@ async def usage(h: "HostRuntime") -> dict | None:
         data = r.json() if r.status_code == 200 else {}
     except (httpx.HTTPError, ValueError):
         return None
-    return {k: data.get(k) for k in ("cpu", "mem", "gpu")} if isinstance(data, dict) and data else None
+    return {k: data.get(k) for k in ("cpu", "mem", "gpu", "busy")} if isinstance(data, dict) and data else None
 
 
 async def sample_all(core: "Core") -> None:

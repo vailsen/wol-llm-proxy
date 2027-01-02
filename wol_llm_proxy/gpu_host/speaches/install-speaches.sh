@@ -19,7 +19,7 @@ UV_BIN="${UV_BIN:-$(command -v uv || true)}"
 [ -x "$UV_BIN" ] || { echo "uv is required; pass UV_BIN=/path/to/uv (https://docs.astral.sh/uv/)" >&2; exit 1; }
 command -v git >/dev/null || { echo "git is required" >&2; exit 1; }
 
-id "$SVC_USER" >/dev/null 2>&1 || useradd --system --home-dir "$STATE" --shell /usr/bin/nologin "$SVC_USER"
+id "$SVC_USER" >/dev/null 2>&1 || useradd --system --home-dir "$STATE" --shell "$(command -v nologin || echo /bin/false)" "$SVC_USER"
 # GPU device access (nvidia device nodes are usually 0666; video/render cover the rest)
 for g in video render; do getent group "$g" >/dev/null && usermod -aG "$g" "$SVC_USER"; done
 install -d -o "$SVC_USER" -g "$SVC_USER" -m 0750 "$STATE" "$STATE/hf"

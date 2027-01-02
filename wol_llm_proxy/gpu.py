@@ -38,6 +38,8 @@ class GpuManager:
         #: a start, so the first request checks every partner once.
         self.holder: str | None = None
         self._must_acquire = False
+        #: Put to sleep by `free`: wake them before their next request.
+        self._slept: set[str] = set()
         #: Requests on the GPU right now, per upstream: forwarded (or a warm-up
         #: load), not those still waiting for the host or for room on the card —
         #: two engines waiting on each other's queue would block each other.
@@ -68,6 +70,7 @@ class GpuManager:
         """The host was just switched on: nothing holds the card."""
         self.holder = None
         self.served.clear()
+        self._slept.clear()
 
     # ── a large-context model and the voice stack take turns ────────────
 
@@ -157,36 +160,58 @@ class GpuManager:
         code, data = await self.host.core.fetch_json(up, method, path, b"{}" if method != "GET" else None, t=120)
         return code, isinstance(data, dict) and data.get("status") == "not loaded"
 
-    async def _free(self, p: Upstream) -> None:
+    async def _free(self, p: Upstream) -> bool:
         """Free `p`'s VRAM. Never interrupts it: the caller waited for its
-        requests in flight."""
+        requests in flight. False: it did not work."""
         self.served.pop(p.name, None)
         if not await self._power.service_healthy(p):
-            return
+            return True
         how = p.release_method()
         if how == "unload":
             code, data = await self.host.core.fetch_json(p, "GET", "/api/ps")
             for m in ((data or {}).get("models") or []) if code == 200 else []:
                 c = await self.host.core.unload(p, m.get("name"))
                 log.info("unloading %s from %s to free the GPU: HTTP %s", m.get("name"), p.name, c)
-            return
+            return code == 200
         if how != "stop":
             code, empty = await self._call(p, how)
             log.info("%s on %s to free the GPU: HTTP %s%s", how, p.name, code, " (no model loaded)" if empty else "")
             if 200 <= code < 300 or empty or not p.systemd_unit:
-                return
+                return 200 <= code < 300 or empty
         ok, why = await self._power.ssh_systemctl("stop", p.systemd_unit)
         log.info("stopping %s to free the GPU: %s", p.systemd_unit, "ok" if ok else why)
         if not ok:
-            return
+            return False
         if how != "stop":
             # It refused its release call (Basalt does when RAM is short). Such an
             # engine loads on request, so its server comes back without a model.
             ok, why = await self._power.ssh_systemctl("start", p.systemd_unit)
             log.info("starting %s again, without a model: %s", p.systemd_unit, "ok" if ok else why)
             if ok:
-                return
+                return True
         self._power.store.update(service_stopped={p.name: True})
+        return True
+
+    async def free(self, on_card: set[str]) -> dict[str, list[str]]:
+        """A person wants the card empty. Services that are answering are left
+        alone. `on_card`: units the host's helper sees using the card."""
+        out: dict[str, list[str]] = {"freed": [], "busy": [], "failed": []}
+        async with self._lock:
+            self.holder = None   # whoever comes next waits for the lock
+            for u in self.host.cfg.upstreams.values():
+                how = u.release_method()
+                if not u.enabled or (how == "stop" and not u.systemd_unit):
+                    continue
+                if u.listen_port and not u.exclusive_with and u.systemd_unit not in on_card:
+                    continue   # not known to use the card, e.g. docling on the processor
+                if self.on_gpu.get(u.name) or self._power.inflight_by.get(u.name):
+                    out["busy"].append(u.name)
+                elif await self._power.service_healthy(u, timeout=2):
+                    ok = await self._free(u)
+                    out["freed" if ok else "failed"].append(u.name)
+                    if ok and u.acquire:
+                        self._slept.add(u.name)
+        return out
 
     def _reserve(self, up: Upstream) -> bool:
         self.on_gpu[up.name] = self.on_gpu.get(up.name, 0) + 1
@@ -228,8 +253,9 @@ class GpuManager:
         await self._unload_large_ctx(up)
         if not await self._power.ensure_service(up, just_woken=just_woken):
             return False
-        if up.acquire and self._must_acquire:
+        if up.acquire and (self._must_acquire or up.name in self._slept):
             self._must_acquire = False
+            self._slept.discard(up.name)
             log.info("%s on %s: HTTP %s", up.acquire, up.name, (await self._call(up, up.acquire))[0])
         return True
 

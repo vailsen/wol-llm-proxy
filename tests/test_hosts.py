@@ -229,3 +229,37 @@ def test_mistakes_are_refused(tmp_path, change, match):
     change(data)
     with pytest.raises(ValueError, match=match):
         config.from_dict(data)
+
+
+def test_a_shutdown_without_a_host_reaches_all_that_obey(tmp_path, monkeypatch):
+    lan, down, seat = Lan(), [], set()
+
+    async def reachable(self, timeout=3.0):
+        return self.cfg.host.address in lan.on
+
+    async def ssh_shutdown(self, force=False):
+        if self.cfg.host.name in seat and not force:
+            return False, "in use"
+        down.append(self.cfg.host.name)
+        return True, ""
+    monkeypatch.setattr(power_mod.PowerManager, "host_reachable", reachable)
+    monkeypatch.setattr(power_mod.PowerManager, "ssh_shutdown", ssh_shutdown)
+    data = raw(tmp_path)
+    core = Core(config.from_dict(data), transport=httpx.MockTransport(lan))
+    with TestClient(create_app(core.cfg, core=core, start_watchdog=False)) as client:
+        post = lambda q="", **b: client.post("/proxy/shutdown" + q, headers=AUTH, json=b)  # noqa: E731
+        assert client.post("/proxy/shutdown").status_code == 401
+        r = post().json()
+        assert r == {"result": "shutdown", "hosts": {"big": "shutdown", "small": "shutdown"}} and down == ["big", "small"]
+        seat.add("small")
+        r = post()
+        assert r.status_code == 409 and r.json()["hosts"] == {"big": "shutdown", "small": "in_use"}
+        assert post(force=True).status_code == 200
+        down.clear()
+        data["hosts"]["small"]["remote_shutdown"] = False
+        core.apply(config.from_dict(data))
+        assert post().json()["hosts"] == {"big": "shutdown"} and post("?host=small").status_code == 403
+        assert post("?host=big").json()["hosts"] == {"big": "shutdown"} and post("?host=nope").status_code == 404
+        data["hosts"]["big"]["remote_shutdown"] = False
+        core.apply(config.from_dict(data))
+        assert post().status_code == 403 and down == ["big", "big"]

@@ -12,7 +12,10 @@ All work happens on a branch. `main` stays as it is until the end, because auto-
 ## Progress
 - Done: steps 1 to 5, and step 6 for access/wake-up, Speaches, Qwen3-TTS, docling and Basalt.
 - The access installer was tried in containers of Debian 13, Ubuntu 24.04, Fedora and Arch (key and sudo rule, not Wake-on-LAN).
-- Open in step 6: an installer for Strata and the host helper; trying the service installers on Debian, Ubuntu and Fedora.
+- Host helper (step 7): load, graphics memory per service, busy; the web UI makes its token and it connects itself. Model files are still open.
+- docling-serve: processor or NVIDIA card, can be removed by a command. Installed, used and removed in containers of Debian 13 and Fedora (processor only).
+- Overview: what each service is doing, "Free GPU". Graphs and log by API key. `POST /proxy/shutdown` reaches every host that allows it.
+- Open in step 6: an installer for Strata; trying Speaches, Qwen3-TTS and Basalt on Debian, Ubuntu and Fedora.
 - Done from later steps: models of Ollama (download, delete, context size), request log, load and speed graphs.
 - Open: Ollama programs using models of other engines (translating /api/chat), models of Basalt and Strata through the helper, conversations.
 - Next: steps 7 to 12.
@@ -26,7 +29,7 @@ All work happens on a branch. `main` stays as it is until the end, because auto-
    - **API keys:** one per program, made in the UI and shown once. Each can be switched off, deleted or limited to some services; the UI shows when it was last used. "Key required" is a switch, off after an upgrade so nothing breaks, with exceptions for the addresses of programs that cannot send a key.
 5. **Host controls.** Wake, shut down, timer and a "keep off" switch per host. Warning before a shutdown that would cut off a running request.
 6. **Installers in the UI.** One copyable command per service (Speaches, Qwen3-TTS, docling, Basalt, Strata, host helper), with requirements and a check that it answers. Sudo rules only for enabled services. Test on Debian/Ubuntu, Fedora and Arch.
-7. **Host helper.** A generic version of your existing `pc-agent`: GPU, VRAM, temperature, watts, CPU, RAM, disk and "busy". It uses the same `/status` and `/busy` calls, its own port and a token. Your `pc-agent` stays untouched and can already feed the dashboard.
+7. **Host helper.** A generic version of your existing `pc-agent`: GPU, VRAM, temperature, watts, CPU, RAM, disk and "busy". It uses the same `/status` and `/busy` calls, its own port and a token. An agent of your own with the same two calls works too.
 8. **Model management.** List, download with progress, delete and free-space check. Ollama first through its API, then Basalt and Strata through the helper. Model folder is selectable per host and engine; the helper only writes inside it. Ollama's folder is a setting of its own service, so changing it restarts Ollama. A running download keeps the host awake.
    - **Context size (Ollama):** after a download, or later for any model, choose the context size and sampling defaults. The proxy makes a named variant through `/api/create` (what a Modelfile does by hand). It shares the weights, so it needs almost no disk space. Changing the size writes the same name again. The UI shows the model's maximum.
    - **Context size (Basalt, Strata):** `max-context` and its like in their config file, through the helper; takes a restart of that service.

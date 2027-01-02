@@ -84,6 +84,13 @@ class Settings:
         raw = self.path.read_bytes()
         return yaml.safe_load(raw) or {}, hashlib.sha256(raw).hexdigest()[:16]
 
+    def revision(self) -> str:
+        """Changes with the file, so an open page notices."""
+        try:
+            return self._read()[1]
+        except OSError:
+            return ""
+
     def writable(self) -> bool:
         return os.access(self.path, os.W_OK) and os.access(self.path.parent, os.W_OK)
 

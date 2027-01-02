@@ -58,7 +58,7 @@
 </form>
 <section class="sec"><h2>Access</h2><div class="list">
   <div class="row sp"><div class="grow"><h3>Programs may change models</h3><small>Lets programs download and delete models through the proxy.</small></div><Switch on={!!app.settings.allow_model_management} label="Programs may change models" change={(on) => save((s) => { s.allow_model_management = on })} /></div>
-  <div class="row sp"><div class="grow"><h3>Control token</h3><small>The password for programs that wake or shut down a host through /proxy/wake and /proxy/shutdown, such as a dashboard button.</small>{#if token}<pre>{token}</pre>{/if}</div>{#if token}<button onclick={() => copy(token)}>Copy</button>{:else}<button onclick={() => (asking = true)}>New token</button>{/if}</div>
+  <div class="row sp"><div class="grow"><h3>Control token</h3><small>The password for programs that wake or shut down a host through /proxy/wake and /proxy/shutdown, such as a dashboard button. <a href="#Connect">Connect</a> shows the calls under Proxy.</small>{#if token}<pre>{token}</pre>{/if}</div>{#if token}<button onclick={() => copy(token)}>Copy</button>{:else}<button onclick={() => (asking = true)}>New token</button>{/if}</div>
 </div></section>
 {#if asking}
   <Dialog title="Make a new control token?" close={() => (asking = false)}>
