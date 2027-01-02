@@ -3,12 +3,15 @@
 
 Reads only: load of processor, memory and graphics card (NVIDIA, AMD), which
 service uses how much graphics memory, and whether somebody is working here, so
-that the proxy does not shut the PC down under them. It cannot start, stop or
-change anything. Needs nothing but Python 3.8.
+that the proxy does not shut the PC down under them. Needs nothing but Python 3.8.
+
+If you allowed it when installing, it also manages the models of Basalt and
+Strata: see wol_llm_models.py. Otherwise it cannot change anything.
 
 GET /status  {"cpu", "mem", "gpu": {..., "apps": [...]}, "busy": [reasons]}
 GET /busy    {"busy": true, "reasons": [...]}
-Both want `Authorization: Bearer <HELPER_TOKEN>` and an allowed address.
+GET /models  what there is to manage, and POST /models/<engine>/<action>
+All want `Authorization: Bearer <HELPER_TOKEN>` and an allowed address.
 """
 
 import hmac
@@ -17,12 +20,13 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "1"
+VERSION = "2"
 PROC = Path("/proc")
 DRM = Path("/sys/class/drm")
 TOKEN = os.environ.get("HELPER_TOKEN", "")
@@ -34,6 +38,15 @@ AGENT_IDLE_S = 600               # a coding agent that wrote within this time is
 AGENTS = [(".claude/projects", "*/*.jsonl", "Claude Code"), (".local/share/opencode", "*.db*", "OpenCode"),
           (".codex/sessions", "*/*/*/*.jsonl", "Codex")]
 CPU_EVERY_S = 3
+MANAGE = os.environ.get("MANAGE_MODELS", "no") == "yes"
+MODEL_DIRS = [d for d in os.environ.get("MODEL_DIRS", "").split(":") if d]
+MAX_BODY = 20_000
+
+models, engines = None, {}
+if MANAGE:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import wol_llm_models as models
+    engines = models.engines(MODEL_DIRS)
 
 
 class Cpu(threading.Thread):
@@ -170,6 +183,8 @@ def working_agents(home):
 
 def busy():
     reasons = ["a desktop stream"] if streaming() else []
+    if "basalt" in engines and engines["basalt"].running():
+        reasons.append("a model download")
     if WATCH_AGENTS:
         reasons += working_agents(Path.home())
     if PROGRAMS:
@@ -190,12 +205,15 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def do_GET(self):
+    def allowed(self):
         given = self.headers.get("Authorization", "").encode("utf-8", "replace")
         address = self.client_address[0]
         if address.startswith("::ffff:"):
             address = address[7:]
-        if address not in ALLOWED or not TOKEN or not hmac.compare_digest(given, ("Bearer " + TOKEN).encode()):
+        return address in ALLOWED and bool(TOKEN) and hmac.compare_digest(given, ("Bearer " + TOKEN).encode())
+
+    def do_GET(self):
+        if not self.allowed():
             return self.answer(403, {"error": "not allowed"})
         if self.path == "/busy":
             reasons = busy()
@@ -203,7 +221,25 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/status":
             return self.answer(200, {"version": VERSION, "cpu": cpu.percent, "mem": memory(), "gpu": gpu(),
                                      "busy": busy()})
+        if self.path == "/models" and MANAGE:
+            return self.answer(200, models.overview(engines))
         self.answer(404, {"error": "only /status and /busy"})
+
+    def do_POST(self):
+        if not self.allowed():
+            return self.answer(403, {"error": "not allowed"})
+        where, size = self.path.split("/"), self.headers.get("Content-Length", "")
+        if not MANAGE or len(where) != 4 or where[1] != "models":
+            return self.answer(404, {"error": "not here"})
+        if not size.isdigit() or int(size) > MAX_BODY:
+            return self.answer(413, {"error": "body missing or too large"})
+        try:
+            said = json.loads(self.rfile.read(int(size)))
+        except ValueError:
+            said = None
+        if not isinstance(said, dict):
+            return self.answer(400, {"error": "send a JSON object"})
+        self.answer(*models.act(engines, where[2], where[3], said))
 
     def log_message(self, *args):
         pass

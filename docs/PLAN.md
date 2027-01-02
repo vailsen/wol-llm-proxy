@@ -12,13 +12,14 @@ All work happens on a branch. `main` stays as it is until the end, because auto-
 ## Progress
 - Done: steps 1 to 5, and step 6 for access/wake-up, Speaches, Qwen3-TTS, docling and Basalt.
 - The access installer was tried in containers of Debian 13, Ubuntu 24.04, Fedora and Arch (key and sudo rule, not Wake-on-LAN).
-- Host helper (step 7): load, graphics memory per service, busy; the web UI makes its token and it connects itself. Model files are still open.
+- Host helper (step 7): load, graphics memory per service, busy; the web UI makes its token and it connects itself. If allowed, it manages the models of Basalt (download, set up, context size, delete) and which model Strata runs.
 - docling-serve: processor or NVIDIA card, can be removed by a command. Installed, used and removed in containers of Debian 13 and Fedora (processor only).
 - Overview: what each service is doing, "Free GPU". Graphs and log by API key. `POST /proxy/shutdown` reaches every host that allows it.
-- Open in step 6: an installer for Strata; trying Speaches, Qwen3-TTS and Basalt on Debian, Ubuntu and Fedora.
+- Strata: installer and choice of the model, marked experimental. Tried in a Fedora container up to the download of the engine; no model has run with it.
+- Open in step 6: trying the installers of Speaches and Qwen3-TTS. Basalt is only tried on the maintainer's host.
 - Done from later steps: models of Ollama (download, delete, context size), request log, load and speed graphs.
-- Open: Ollama programs using models of other engines (translating /api/chat), models of Basalt and Strata through the helper, conversations.
-- Next: steps 7 to 12.
+- Dropped: translating /api/chat for models of other engines (programs speak the OpenAI API), and conversations.
+- Next: step 12.
 
 ## Steps
 1. **Multi-host core.** Split `app.py` into routing, VRAM, warm-up and listings. Each host gets its own power state, idle timer, VRAM owner and services. Old `config.yaml` still loads as one host.

@@ -222,8 +222,10 @@ def add_routes(app: FastAPI, core: Core, port: int, change_settings) -> None:
                        PORTS=" ".join(str(p) for p in dict.fromkeys(u.port for u in ups)))
             if host.ssh_user:
                 env["SSH_USER"] = host.ssh_user
-        elif name == "docling":
+        elif name in ("docling", "strata"):
             env["PROXY_IP"] = me
+            if name == "strata" and host.ssh_user:
+                env["SSH_USER"] = host.ssh_user
         elif name == "helper":
             pair = paired(h.name, str(given.get("code") or ""))
             if not pair:

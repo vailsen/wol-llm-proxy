@@ -11,7 +11,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import admin_hosts, admin_models, connect
+from . import admin_engines, admin_hosts, admin_models, connect
 from .activity import usage_soon as usage_of
 from .auth import SESSION_S, Auth
 from .control import host_status
@@ -194,6 +194,7 @@ def create_admin_app(core: Core, auth: Auth, settings: Settings, port: int = 848
 
     admin_hosts.add_routes(app, core, port, change_settings)
     admin_models.add_routes(app, core, listings)
+    admin_engines.add_routes(app, core, listings)
 
     # ── what happened ───────────────────────────────────────────────────
 

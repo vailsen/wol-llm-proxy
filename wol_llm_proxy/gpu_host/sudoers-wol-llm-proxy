@@ -7,3 +7,4 @@ youruser ALL=(root) NOPASSWD: /usr/bin/systemctl start speaches.service, /usr/bi
 youruser ALL=(root) NOPASSWD: /usr/bin/systemctl start qwen3-tts.service, /usr/bin/systemctl stop qwen3-tts.service
 youruser ALL=(root) NOPASSWD: /usr/bin/systemctl start basalt.service, /usr/bin/systemctl stop basalt.service
 youruser ALL=(root) NOPASSWD: /usr/bin/systemctl start docling.service, /usr/bin/systemctl stop docling.service
+youruser ALL=(root) NOPASSWD: /usr/bin/systemctl start strata.service, /usr/bin/systemctl stop strata.service

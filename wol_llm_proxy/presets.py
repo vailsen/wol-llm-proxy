@@ -20,7 +20,8 @@ PRESETS: dict[str, dict] = {
         "shares_gpu_with": ["ollama", "strata"]},
     "strata": {
         "title": "Strata", "text": "One large model, takes turns with Ollama", "port": 8080, "needs_key": True,
-        "settings": {"health_path": "/health", "routes": OPENAI_CHAT, "release": "POST /unload?wait=1"},
+        "settings": {"health_path": "/health", "systemd_unit": "strata.service", "routes": OPENAI_CHAT,
+                     "release": "POST /unload?wait=1"},
         "shares_gpu_with": ["ollama", "basalt"]},
     "speaches": {
         "title": "Speaches", "text": "Speech to text", "port": 8000,

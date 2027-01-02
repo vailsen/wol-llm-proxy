@@ -19,7 +19,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-UNITS="${UNITS-ollama.service speaches.service qwen3-tts.service basalt.service docling.service}"
+UNITS="${UNITS-ollama.service speaches.service qwen3-tts.service basalt.service strata.service docling.service}"
 PORTS="${PORTS-11434 8000 8880 8090 5001}"
 SSH_USER="${SSH_USER:-${SUDO_USER:-}}"   # the user the proxy logs in as
 PROXY_IP="${PROXY_IP:?set PROXY_IP to the address of the proxy}"
