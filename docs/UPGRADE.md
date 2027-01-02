@@ -56,3 +56,20 @@ systemctl restart wol-llm-proxy
 
 The copy of the config is needed if you saved something in the web UI: 0.1 does not know several
 hosts.
+
+## Moving to Docker
+
+On the same machine, as root. Set up the folder with `compose.yaml` and `.env` as the README says
+(the login from `admin.env` can go into `.env`), then copy config, SSH key and state into the volume:
+
+```bash
+systemctl disable --now wol-llm-proxy
+docker volume create wol-llm-proxy
+V="$(docker volume inspect -f '{{.Mountpoint}}' wol-llm-proxy)"
+cp -a /var/lib/wol-llm-proxy/. "$V"/
+cp /etc/wol-llm-proxy/config.yaml "$V"/config.yaml
+chown -R 990:990 "$V"                     # the user inside the image
+docker compose up -d
+```
+
+In an unprivileged Proxmox container Docker needs the feature `nesting=1`.

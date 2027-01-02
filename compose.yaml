@@ -2,7 +2,6 @@
 # GPU PC itself.
 #
 #   cp .env.example .env
-#   docker compose build
 #   docker compose run --rm wol-llm-proxy hash-password     # put the line into .env
 #   docker compose up -d
 #
@@ -10,7 +9,7 @@
 services:
   wol-llm-proxy:
     build: .
-    image: wol-llm-proxy
+    image: ghcr.io/vailsen/wol-llm-proxy:${WOL_IMAGE_TAG:-latest}   # or build it: docker compose build
     container_name: wol-llm-proxy
     # A wake packet is a broadcast in your network; Docker's own network would
     # keep it inside.

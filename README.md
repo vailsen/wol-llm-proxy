@@ -40,9 +40,10 @@ The examples use `192.168.1.10` for the proxy and `192.168.1.20` for the GPU PC.
 On a Linux machine that is always on (not the GPU PC itself):
 
 ```bash
-git clone https://github.com/vailsen/wol-llm-proxy.git && cd wol-llm-proxy
-cp .env.example .env
-docker compose build
+mkdir wol-llm-proxy && cd wol-llm-proxy
+base=https://raw.githubusercontent.com/vailsen/wol-llm-proxy/main
+curl -fsSO $base/compose.yaml -O $base/deploy/docker-update.sh
+curl -fsS $base/.env.example -o .env && chmod +x docker-update.sh
 docker compose run --rm wol-llm-proxy hash-password   # put the printed line into .env
 docker compose up -d
 ```
@@ -52,8 +53,10 @@ proxy finds its services. **Set up access** gives you one command to run on the 
 that the proxy may shut it down; **Services** has such commands for speech and documents too.
 **Connect** shows the address for your programs and makes their API keys.
 
-To update: `git pull && docker compose build && docker compose up -d`. Running answers may
-finish first (at most 2 minutes).
+To update: `docker compose pull && docker compose up -d`. Or let it update itself, as root with
+`./docker-update.sh --enable`: it checks every 5 minutes, waits until no request is running, and
+goes back to the previous image if the new one does not answer. `WOL_IMAGE_TAG` in `.env` chooses
+between releases (`latest`) and every merge to `main` (`dev`).
 
 A `config.yaml` from an older setup works unchanged: copy it, together with `.ssh` and
 `state.json`, into the volume `wol-llm-proxy` before the first start.
