@@ -27,7 +27,7 @@
     <label class="f">Host
       <select bind:value={host}>{#each Object.keys(app.settings.hosts) as h}<option value={h}>{hostLabel(h)}</option>{/each}</select></label>
   </div>{/if}
-  {#if remove}<p>This deletes {name === 'docling' ? 'docling-serve with the models it downloaded, its user and its firewall rule' : name === 'strata' ? 'the service of Strata, its key and its firewall rule, but not its program and models,' : 'the helper, its settings and its firewall rule'} from {hostLabel(host)}. Its settings in the proxy stay, so it works again after a new installation.</p>
+  {#if remove}<p>This deletes {name === 'docling' ? 'docling-serve with the models it downloaded, its user and its firewall rule' : name === 'speaches' ? 'Speaches with the models it downloaded, its user and its firewall rule' : name === 'qwen3-tts' ? 'Qwen3-TTS with its models, settings, user and firewall rule, but not your own voices,' : name === 'strata' ? 'the service of Strata, its key and its firewall rule, but not its program and models,' : 'the helper, its settings and its firewall rule'} from {hostLabel(host)}. Its settings in the proxy stay, so it works again after a new installation.</p>
   {:else if spec}
     <p>{spec.text} <span class="m">Needs: {spec.needs}.</span></p>
     {#each Object.entries(spec.options) as [key, o]}

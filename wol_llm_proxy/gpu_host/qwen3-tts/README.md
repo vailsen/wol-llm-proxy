@@ -39,7 +39,7 @@ Needs an NVIDIA driver with CUDA 12.8+ (Blackwell / RTX 50xx requires the `cu128
 build the script installs) and ~10 GB disk. It creates the system user `qwen3tts`, the venv
 in `/opt/qwen3-tts/venv`, the model cache in `/var/lib/qwen3-tts/hf`, the settings file
 `/etc/qwen3-tts.env` (kept on re-runs) and `qwen3-tts.service`, then runs a real synthesis
-as self-test. Options: `PORT`, `MODEL`, `TTS_LANGUAGE`, `TORCH_INDEX`, `HF_SEED_DIR` (copy an
+as self-test. `REMOVE=1` takes everything away again, but not your own voices. Options: `PROXY_IP` (the only address the firewall lets in), `PORT`, `MODEL`, `TTS_LANGUAGE`, `TORCH_INDEX`, `HF_SEED_DIR` (copy an
 existing Hugging Face cache instead of downloading).
 
 The unit is **not enabled at boot**: wol-llm-proxy starts it on the first `/v1/audio/speech`

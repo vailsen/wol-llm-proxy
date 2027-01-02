@@ -8,6 +8,8 @@
 # Re-run to update (code, venv, unit). Settings live in /etc/qwen3-tts.env and
 # are kept; delete that file to get the defaults back.
 #
+# Remove it with its models (own voices stay): sudo REMOVE=1 ./gpu-host/qwen3-tts/install-qwen3-tts.sh
+#
 # Requirements: NVIDIA driver with CUDA 12.8+ support (Blackwell / RTX 50xx needs
 # the cu128 PyTorch build used here), uv, ~10 GB disk (venv ~6 GB + model ~4.5 GB).
 set -euo pipefail
@@ -24,27 +26,62 @@ SVC_USER=qwen3tts
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 [ "$(id -u)" = 0 ] || { echo "run as root (sudo)" >&2; exit 1; }
+
+# PROXY_IP (set by the web UI): the one address that the firewall lets in.
+PROXY_IP="${PROXY_IP:-}"
+family=ipv4; case "$PROXY_IP" in *:*) family=ipv6;; esac
+rule="rule family=$family source address=$PROXY_IP port port=$PORT protocol=tcp accept"
+ufw_on() { [ -n "$PROXY_IP" ] && command -v ufw >/dev/null && ufw status | grep -q "Status: active"; }
+firewalld_on() { [ -n "$PROXY_IP" ] && command -v firewall-cmd >/dev/null && firewall-cmd -q --state; }
+
+if [ -n "${REMOVE:-}" ]; then
+  systemctl disable --now qwen3-tts.service 2>/dev/null || true
+  rm -f /etc/systemd/system/qwen3-tts.service /etc/qwen3-tts.env
+  systemctl daemon-reload
+  rm -rf "$APP"
+  if [ -n "$(ls -A "$STATE/voices" 2>/dev/null)" ]; then
+    find "$STATE" -mindepth 1 -maxdepth 1 ! -name voices -exec rm -rf {} +
+    chown -R root:root "$STATE"
+    echo "your own voices stay in $STATE/voices"
+  else
+    rm -rf "$STATE"
+  fi
+  if id "$SVC_USER" >/dev/null 2>&1; then userdel "$SVC_USER"; fi
+  if ufw_on; then ufw delete allow from "$PROXY_IP" to any port "$PORT" proto tcp >/dev/null || true; fi
+  if firewalld_on; then firewall-cmd -q --permanent --remove-rich-rule="$rule" && firewall-cmd -q --reload; fi
+  echo "removed Qwen3-TTS, its models and its user"
+  exit 0
+fi
 UV_BIN="${UV_BIN:-$(command -v uv || true)}"
 [ -x "$UV_BIN" ] || { echo "uv is required; pass UV_BIN=/path/to/uv (https://docs.astral.sh/uv/)" >&2; exit 1; }
+command -v curl >/dev/null || { echo "curl is missing, install it first" >&2; exit 1; }
+command -v nvidia-smi >/dev/null && nvidia-smi -L 2>/dev/null | grep -q GPU ||
+  { echo "no NVIDIA card with a working driver found (nvidia-smi)" >&2; exit 1; }
 command -v sox >/dev/null || echo "note: the 'sox' binary is not installed (qwen-tts warns about it; synthesis works without it)"
 
 id "$SVC_USER" >/dev/null 2>&1 || useradd --system --home-dir "$STATE" --shell "$(command -v nologin || echo /bin/false)" "$SVC_USER"
 for g in video render; do getent group "$g" >/dev/null && usermod -aG "$g" "$SVC_USER"; done
 install -d -o "$SVC_USER" -g "$SVC_USER" -m 0750 "$STATE" "$STATE/hf" "$STATE/bin" "$STATE/voices"
 install -d -o root -g root -m 0755 "$APP"
+chown -R "$SVC_USER:$SVC_USER" "$STATE/voices"   # voices kept from an earlier installation
 install -m 0755 "$UV_BIN" "$STATE/bin/uv"
 install -m 0644 "$HERE/qwen3_tts_server.py" "$APP/qwen3_tts_server.py"
 
-UVENV=(env HOME="$STATE" UV_PYTHON_INSTALL_DIR="$STATE/python" UV_CACHE_DIR="$STATE/uv-cache"
+cd "$STATE"   # uv looks for its settings in the current folder, which the service user may not be allowed to read
+UVENV=(env HOME="$STATE" UV_PYTHON_INSTALL_DIR="$APP/python" UV_NO_CONFIG=1 UV_CACHE_DIR="$STATE/uv-cache"
        UV_HTTP_TIMEOUT=900 UV_HTTP_RETRIES=5)
 chown "$SVC_USER:$SVC_USER" "$APP"
 runuser -u "$SVC_USER" -- "${UVENV[@]}" "$STATE/bin/uv" python install 3.12
+echo "installing PyTorch and Qwen3-TTS (about 4 GB to download, this takes a while) ..."
 [ -d "$APP/venv" ] || runuser -u "$SVC_USER" -- "${UVENV[@]}" "$STATE/bin/uv" venv -q -p 3.12 "$APP/venv"
 runuser -u "$SVC_USER" -- "${UVENV[@]}" "$STATE/bin/uv" pip install -q -p "$APP/venv/bin/python" \
   torch torchaudio --index-url "$TORCH_INDEX"
 runuser -u "$SVC_USER" -- "${UVENV[@]}" "$STATE/bin/uv" pip install -q -p "$APP/venv/bin/python" \
   qwen-tts fastapi "uvicorn[standard]" soundfile lameenc numpy
 
+runuser -u "$SVC_USER" -- "${UVENV[@]}" "$STATE/bin/uv" cache clean -q   # several GB, not needed any more
+
+echo "getting the models (up to 9 GB) ..."
 # Optional: seed the HF cache from an existing download (HF_SEED_DIR=<dir with hub/>).
 if [ -n "${HF_SEED_DIR:-}" ] && [ -d "$HF_SEED_DIR/hub" ]; then
   cp -a --no-preserve=ownership "$HF_SEED_DIR/hub" "$STATE/hf/" && chown -R "$SVC_USER:$SVC_USER" "$STATE/hf"
@@ -99,6 +136,8 @@ RestartSec=5
 WantedBy=multi-user.target
 EOF
 
+if ufw_on; then ufw allow from "$PROXY_IP" to any port "$PORT" proto tcp >/dev/null; fi
+if firewalld_on; then firewall-cmd -q --permanent --add-rich-rule="$rule" && firewall-cmd -q --reload; fi
 systemctl daemon-reload
 # Not enabled at boot: wol-llm-proxy starts it on demand and stops it when idle
 # to free the VRAM. Enable it yourself for standalone use.
@@ -113,12 +152,14 @@ done
 curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null || { journalctl -u qwen3-tts -n 40 --no-pager; exit 1; }
 
 # Self-test: a real synthesis on the GPU.
-code=$(curl -s -o /tmp/qwen3-tts-selftest.mp3 -w '%{http_code}' -m 120 "http://127.0.0.1:$PORT/v1/audio/speech" \
+mp3="$(mktemp --suffix=.mp3)"
+trap 'rm -f "$mp3"' EXIT
+code=$(curl -s -o "$mp3" -w '%{http_code}' -m 120 "http://127.0.0.1:$PORT/v1/audio/speech" \
   -H 'content-type: application/json' \
   -d '{"model":"qwen3-tts","input":"Hello! The speech output works.","language":"English"}')
-size=$(stat -c %s /tmp/qwen3-tts-selftest.mp3 2>/dev/null || echo 0)
+size=$(stat -c %s "$mp3" 2>/dev/null || echo 0)
 if [ "$code" = 200 ] && [ "$size" -gt 1000 ]; then
-  echo "self-test OK: HTTP 200, $size bytes mp3 (/tmp/qwen3-tts-selftest.mp3)"
+  echo "self-test OK: HTTP 200, $size bytes mp3"
 else
   echo "self-test FAILED: HTTP $code, $size bytes" >&2; journalctl -u qwen3-tts -n 40 --no-pager; exit 1
 fi

@@ -36,9 +36,9 @@ INSTALLERS: dict[str, dict] = {
     "host": {"title": "Access and wake-up", "folder": "", "run": "./setup-gpu-host.sh", "uv": False,
              "text": "Lets the proxy shut this host down and start its services, and switches Wake-on-LAN on.",
              "needs": "Linux with systemd and an SSH server", "options": {}},
-    "speaches": {"title": "Speaches", "folder": "speaches", "run": "./install-speaches.sh", "uv": True,
+    "speaches": {"title": "Speaches", "folder": "speaches", "run": "./install-speaches.sh", "uv": True, "remove": True,
                  "text": "Speech to text.", "needs": "NVIDIA card, git, about 8 GB of disk", "options": {}},
-    "qwen3-tts": {"title": "Qwen3-TTS", "folder": "qwen3-tts", "run": "./install-qwen3-tts.sh", "uv": True,
+    "qwen3-tts": {"title": "Qwen3-TTS", "folder": "qwen3-tts", "run": "./install-qwen3-tts.sh", "uv": True, "remove": True,
                   "text": "Text to speech, with your own voices.",
                   "needs": "NVIDIA card with 5 to 9 GB of free memory, about 15 GB of disk",
                   "options": {"TTS_LANGUAGE": {"title": "Language", "default": "Auto", "choices": [

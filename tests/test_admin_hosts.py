@@ -155,7 +155,10 @@ def test_removing(admin):
     command = client.post("/api/installers/docling", json={"host": "pc", "remove": True}).json()["command"]
     script = client.get(command.split("'")[1].split(":8484")[1]).text
     assert "export REMOVE=1" in script and "DEVICE" not in script
-    assert client.post("/api/installers/speaches", json={"host": "pc", "remove": True}).status_code == 400
+    command = client.post("/api/installers/speaches", json={"host": "pc", "remove": True}).json()["command"]
+    script = client.get(command.split("'")[1].split(":8484")[1]).text
+    assert "export REMOVE=1" in script and "export PROXY_IP=" in script
+    assert client.post("/api/installers/basalt", json={"host": "pc", "remove": True}).status_code == 400
 
 
 def test_docling_on_the_card(admin):

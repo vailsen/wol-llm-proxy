@@ -5,6 +5,7 @@
 #
 # Run as root on the GPU host:  sudo ./install-speaches.sh
 # Re-run to update (set SPEACHES_REF to a newer tag).
+# Remove it with its models:  sudo REMOVE=1 ./install-speaches.sh
 set -euo pipefail
 
 SPEACHES_REF="${SPEACHES_REF:-v0.8.3}"
@@ -15,9 +16,30 @@ STATE=/var/lib/speaches
 SVC_USER=speaches
 
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
+
+# PROXY_IP (set by the web UI): the one address that the firewall lets in.
+PROXY_IP="${PROXY_IP:-}"
+family=ipv4; case "$PROXY_IP" in *:*) family=ipv6;; esac
+rule="rule family=$family source address=$PROXY_IP port port=$PORT protocol=tcp accept"
+ufw_on() { [ -n "$PROXY_IP" ] && command -v ufw >/dev/null && ufw status | grep -q "Status: active"; }
+firewalld_on() { [ -n "$PROXY_IP" ] && command -v firewall-cmd >/dev/null && firewall-cmd -q --state; }
+
+if [ -n "${REMOVE:-}" ]; then
+  systemctl disable --now speaches.service 2>/dev/null || true
+  rm -f /etc/systemd/system/speaches.service
+  systemctl daemon-reload
+  rm -rf "$APP" "$STATE"
+  if id "$SVC_USER" >/dev/null 2>&1; then userdel "$SVC_USER"; fi
+  if ufw_on; then ufw delete allow from "$PROXY_IP" to any port "$PORT" proto tcp >/dev/null || true; fi
+  if firewalld_on; then firewall-cmd -q --permanent --remove-rich-rule="$rule" && firewall-cmd -q --reload; fi
+  echo "removed Speaches, its models and its user"
+  exit 0
+fi
 UV_BIN="${UV_BIN:-$(command -v uv || true)}"
 [ -x "$UV_BIN" ] || { echo "uv is required; pass UV_BIN=/path/to/uv (https://docs.astral.sh/uv/)" >&2; exit 1; }
-command -v git >/dev/null || { echo "git is required" >&2; exit 1; }
+for c in git curl python3; do command -v "$c" >/dev/null || { echo "$c is missing, install it first" >&2; exit 1; }; done
+command -v nvidia-smi >/dev/null && nvidia-smi -L 2>/dev/null | grep -q GPU ||
+  { echo "no NVIDIA card with a working driver found (nvidia-smi)" >&2; exit 1; }
 
 id "$SVC_USER" >/dev/null 2>&1 || useradd --system --home-dir "$STATE" --shell "$(command -v nologin || echo /bin/false)" "$SVC_USER"
 # GPU device access (nvidia device nodes are usually 0666; video/render cover the rest)
@@ -27,6 +49,8 @@ install -d -o "$SVC_USER" -g "$SVC_USER" -m 0755 "$APP"
 install -d -o "$SVC_USER" -g "$SVC_USER" -m 0755 "$STATE/bin"
 install -m 0755 "$UV_BIN" "$STATE/bin/uv"   # the service user cannot read a uv under someone's \$HOME
 
+export UV_NO_CONFIG=1
+cd "$STATE"   # uv looks for its settings in the current folder, which the service user may not be allowed to read
 if [ -d "$APP/.git" ]; then
   runuser -u "$SVC_USER" -- git -C "$APP" fetch --tags -q
 else
@@ -34,10 +58,13 @@ else
 fi
 runuser -u "$SVC_USER" -- git -C "$APP" -c advice.detachedHead=false checkout -q "$SPEACHES_REF"
 
-# Python 3.12 (pinned by the project) into a uv-managed location owned by the service user.
-runuser -u "$SVC_USER" -- env HOME="$STATE" UV_PYTHON_INSTALL_DIR="$STATE/python" UV_CACHE_DIR="$STATE/uv-cache" \
-  bash -c "cd '$APP' && '$STATE/bin/uv' python install 3.12 && '$STATE/bin/uv' sync --frozen --no-dev --python 3.12"
+echo "installing Speaches $SPEACHES_REF (about 1 GB) ..."
+# Python 3.12 (pinned by the project), in $APP: SELinux (Fedora) lets a service
+# run programs from /opt, not from /var/lib.
+runuser -u "$SVC_USER" -- env HOME="$STATE" UV_PYTHON_INSTALL_DIR="$APP/python" UV_CACHE_DIR="$STATE/uv-cache" \
+  bash -c "cd '$APP' && '$STATE/bin/uv' python install 3.12 && '$STATE/bin/uv' sync -q --frozen --no-dev --python 3.12"
 
+echo "installing the CUDA libraries (about 1.5 GB to download, this takes a while) ..."
 # Speaches' lockfile has no CUDA runtime wheels (its Docker image gets them from
 # the CUDA base image). Without cuBLAS 12 / cuDNN 9 the first GPU transcription
 # aborts the process: "Unable to load any of {libcudnn_ops.so.9...}". Install
@@ -52,6 +79,8 @@ find "$APP/.venv" -path '*/ctranslate2.libs/*.so*' -type f | while read -r so; d
   runuser -u "$SVC_USER" -- env HOME="$STATE" UV_CACHE_DIR="$STATE/uv-cache" \
     "$STATE/bin/uv" tool run --from patchelf patchelf --clear-execstack "$so"
 done
+
+runuser -u "$SVC_USER" -- env HOME="$STATE" UV_CACHE_DIR="$STATE/uv-cache" "$STATE/bin/uv" cache clean -q   # several GB, not needed any more
 
 # The pip-installed CUDA libs live inside the venv and are not on the loader path.
 LIBDIRS="$(find "$APP/.venv" -maxdepth 7 -path '*/nvidia/*/lib' -type d | sort | paste -sd: -)"
@@ -85,6 +114,8 @@ RestartSec=5
 WantedBy=multi-user.target
 EOF
 
+if ufw_on; then ufw allow from "$PROXY_IP" to any port "$PORT" proto tcp >/dev/null; fi
+if firewalld_on; then firewall-cmd -q --permanent --add-rich-rule="$rule" && firewall-cmd -q --reload; fi
 systemctl daemon-reload
 systemctl enable speaches.service
 systemctl restart speaches.service   # a running instance must pick up the new unit/env
@@ -101,13 +132,15 @@ curl -fsS -X POST "http://127.0.0.1:$PORT/v1/models/$STT_MODEL" && echo
 curl -fsS "http://127.0.0.1:$PORT/v1/models" | head -c 300; echo
 
 # Self-test: a real GPU transcription (the CUDA libs only load on first use).
-python3 - <<'PY'
-import math, struct, wave
-with wave.open("/tmp/speaches-selftest.wav", "wb") as w:
+tone="$(mktemp --suffix=.wav)"
+trap 'rm -f "$tone"' EXIT
+python3 - "$tone" <<'PY'
+import math, struct, sys, wave
+with wave.open(sys.argv[1], "wb") as w:
     w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
     w.writeframes(b"".join(struct.pack("<h", int(8000*math.sin(2*math.pi*440*i/16000))) for i in range(16000)))
 PY
-if curl -fsS -m 120 -F file=@/tmp/speaches-selftest.wav -F "model=$STT_MODEL" \
+if curl -fsS -m 120 -F file=@"$tone" -F "model=$STT_MODEL" \
      "http://127.0.0.1:$PORT/v1/audio/transcriptions" >/dev/null && systemctl is-active -q speaches; then
   echo "self-test: GPU transcription OK"
 else
