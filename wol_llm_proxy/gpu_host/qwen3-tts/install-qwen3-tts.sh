@@ -19,6 +19,12 @@ MODEL="${MODEL-Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice}"  # MODEL= (empty): own voi
 TTS_LANGUAGE="${TTS_LANGUAGE:-Auto}"  # not LANGUAGE: that is the locale variable
 # Model for own voices (voice cloning); empty = no own voices.
 CLONE_MODEL="${CLONE_MODEL-Qwen/Qwen3-TTS-12Hz-1.7B-Base}"
+if [ -f /etc/qwen3-tts.env ]; then   # an update keeps these settings, so it also gets only these models
+  kept() { sed -n "s/^$1=//p" /etc/qwen3-tts.env | tail -n 1; }
+  if grep -q "^QWEN3_TTS_MODEL=" /etc/qwen3-tts.env; then MODEL="$(kept QWEN3_TTS_MODEL)"; fi
+  if grep -q "^QWEN3_TTS_CLONE_MODEL=" /etc/qwen3-tts.env; then CLONE_MODEL="$(kept QWEN3_TTS_CLONE_MODEL)"; fi
+  port="$(kept QWEN3_TTS_PORT)"; PORT="${port:-$PORT}"
+fi
 TORCH_INDEX="${TORCH_INDEX:-https://download.pytorch.org/whl/cu128}"
 APP=/opt/qwen3-tts
 STATE=/var/lib/qwen3-tts
@@ -77,7 +83,10 @@ echo "installing PyTorch and Qwen3-TTS (about 4 GB to download, this takes a whi
 runuser -u "$SVC_USER" -- "${UVENV[@]}" "$STATE/bin/uv" pip install -q -p "$APP/venv/bin/python" \
   torch torchaudio --index-url "$TORCH_INDEX"
 runuser -u "$SVC_USER" -- "${UVENV[@]}" "$STATE/bin/uv" pip install -q -p "$APP/venv/bin/python" \
-  qwen-tts fastapi "uvicorn[standard]" soundfile lameenc numpy
+  qwen-tts fastapi "uvicorn[standard]" soundfile lameenc numpy "numba>=0.68"
+# Without the lower bound a numpy newer than numba knows brings an old numba that
+# does not load. Only own voices need it, so look now instead of at the first one.
+runuser -u "$SVC_USER" -- "${UVENV[@]}" "$APP/venv/bin/python" -c "import numba, librosa.core.spectrum"
 
 runuser -u "$SVC_USER" -- "${UVENV[@]}" "$STATE/bin/uv" cache clean -q   # several GB, not needed any more
 
@@ -147,6 +156,7 @@ echo "waiting for qwen3-tts on :$PORT (model load + warm-up) ..."
 for _ in $(seq 1 90); do
   curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && break
   systemctl is-active -q qwen3-tts.service || break
+  case "$(curl -s "http://127.0.0.1:$PORT/health")" in *'"error"'*) break;; esac
   sleep 2
 done
 curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null || { journalctl -u qwen3-tts -n 40 --no-pager; exit 1; }

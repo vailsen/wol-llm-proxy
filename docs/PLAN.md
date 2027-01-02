@@ -16,7 +16,7 @@ All work happens on a branch. `main` stays as it is until the end, because auto-
 - docling-serve: processor or NVIDIA card, can be removed by a command. Installed, used and removed in containers of Debian 13 and Fedora (processor only).
 - Overview: what each service is doing, "Free GPU". Graphs and log by API key. `POST /proxy/shutdown` reaches every host that allows it.
 - Strata: installer and choice of the model, marked experimental. Tried in a Fedora container up to the download of the engine; no model has run with it.
-- Speaches and Qwen3-TTS: installers tried in containers with a real card (Speaches on Debian 13, Ubuntu 24.04 and Fedora, Qwen3-TTS on Debian 13), also over an older installation; they set the firewall and can be removed.
+- Speaches and Qwen3-TTS: installers tried in containers with a real card (Speaches on Debian 13, Ubuntu 24.04 and Fedora, Qwen3-TTS on the same three), also over an older installation and with an own voice; they set the firewall and can be removed.
 - Open in step 6: both installers on the maintainer's host. Basalt is only tried on the maintainer's host.
 - Done from later steps: models of Ollama (download, delete, context size), request log, load and speed graphs.
 - Dropped: translating /api/chat for models of other engines (programs speak the OpenAI API), and conversations.
