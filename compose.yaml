@@ -1,0 +1,30 @@
+# wol-llm-proxy in Docker. Runs on a Linux machine that is always on, not on the
+# GPU PC itself.
+#
+#   cp .env.example .env
+#   docker compose run --rm wol-llm-proxy hash-password     # put the line into .env
+#   docker compose up -d
+#
+# Ports: 11434 (inference, no login) and 8484 (web UI), on the machine itself.
+services:
+  wol-llm-proxy:
+    build: .
+    image: ghcr.io/vailsen/wol-llm-proxy:${WOL_IMAGE_TAG:-latest}   # or build it: docker compose build
+    container_name: wol-llm-proxy
+    # A wake packet is a broadcast in your network; Docker's own network would
+    # keep it inside.
+    network_mode: host
+    env_file: .env
+    volumes:
+      - data:/var/lib/wol-llm-proxy
+    restart: unless-stopped
+    # Time for running answers to finish when the container stops.
+    stop_grace_period: 2m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+
+volumes:
+  data:
+    name: wol-llm-proxy

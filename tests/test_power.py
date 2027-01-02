@@ -71,7 +71,7 @@ def test_a_stopped_service_is_started_over_ssh(pm, fake, monkeypatch):
     calls = []
     health = [False, False, True]
 
-    async def healthy(self, up, timeout=3.0):
+    async def healthy(self, up, timeout=3.0, connect=1.0):
         return health.pop(0) if len(health) > 1 else health[0]
 
     async def systemctl(action, unit):
@@ -255,6 +255,12 @@ def test_an_idle_tts_service_is_stopped_alone(tmp_path, fake, monkeypatch):
         calls.append((action, unit))
         return True, ""
 
+    running = False
+
+    async def healthy(up, timeout=3.0, connect=1.0):
+        return running
+
+    monkeypatch.setattr(pm, "service_healthy", healthy)
     monkeypatch.setattr(pm, "ssh_systemctl", systemctl)
     pm.touch(service="qwen3-tts", force=True)
     t = utcnow()
@@ -263,6 +269,14 @@ def test_an_idle_tts_service_is_stopped_alone(tmp_path, fake, monkeypatch):
     run(pm.watchdog_step(t + timedelta(minutes=11)))
     run(pm.watchdog_step(t + timedelta(minutes=20)))
     assert calls == [("stop", "qwen3-tts.service")]
+
+    # Its installer or somebody by hand starts it: the idle time begins anew.
+    running = True
+    run(pm.watchdog_step(t + timedelta(minutes=30)))
+    run(pm.watchdog_step(t + timedelta(minutes=39)))
+    assert len(calls) == 1
+    run(pm.watchdog_step(t + timedelta(minutes=41)))
+    assert len(calls) == 2
 
 
 # ── SSH ─────────────────────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 [project]
 name = "wol-llm-proxy"
-version = "0.1.0"
+version = "1.0.0"
 description = "Wake-on-request Ollama/OpenAI proxy for a sleeping GPU host: WoL on demand, idle shutdown only of what it woke."
 requires-python = ">=3.11"
 dependencies = [
@@ -22,6 +22,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 packages = ["wol_llm_proxy"]
+
+[tool.setuptools.package-data]
+wol_llm_proxy = ["web/**/*", "gpu_host/*", "gpu_host/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

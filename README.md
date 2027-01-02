@@ -11,15 +11,20 @@ Behind it, the PC with the GPU may sleep.
 - Listing models or checking status never wakes the PC. Those answers come from a cache.
 - After an idle time the PC is shut down again, but **only if the proxy woke it**. A PC
   that you switched on yourself, or that someone is sitting at, stays on.
-- Optional: several services on the same PC (speech, document reading, a second
-  inference engine), started when needed and stopped when idle.
+- Optional: several GPU PCs, and several services on each (speech, document reading, a
+  second inference engine), started when needed and stopped when idle.
+- A web UI for everything: hosts, services, models, API keys, a log of who used what
+  (never the conversations), load and speed.
 
 Made for [PaperlessBrain](https://github.com/vailsen/paperless-brain), which shows
 the asleep / waking / up state in its dashboard. Works with any client that can talk
 to Ollama or an OpenAI-compatible server, for example Open WebUI.
 
+Coming from version 0.1? Read [the upgrade guide](docs/UPGRADE.md).
+
 > A personal homelab project, shared as-is. **Keep it inside your own network**: like
-> Ollama itself, the inference endpoint has no login.
+> Ollama itself, the inference endpoint has no login until you require API keys, and
+> nothing here is encrypted.
 
 ## What you need
 
@@ -30,7 +35,33 @@ to Ollama or an OpenAI-compatible server, for example Open WebUI.
 
 The examples use `192.168.1.10` for the proxy and `192.168.1.20` for the GPU PC.
 
-## Setup
+## Setup with Docker and web UI
+
+On a Linux machine that is always on (not the GPU PC itself):
+
+```bash
+mkdir wol-llm-proxy && cd wol-llm-proxy
+base=https://raw.githubusercontent.com/vailsen/wol-llm-proxy/main
+curl -fsSO $base/compose.yaml -O $base/deploy/docker-update.sh
+curl -fsS $base/.env.example -o .env && chmod +x docker-update.sh
+docker compose run --rm wol-llm-proxy hash-password   # put the printed line into .env
+docker compose up -d
+```
+
+Open `http://<this machine>:8484`, log in and add your GPU PC while it is switched on: the
+proxy finds its services. **Set up access** gives you one command to run on the GPU PC, so
+that the proxy may shut it down; **Services** has such commands for speech and documents too.
+**Connect** shows the address for your programs and makes their API keys.
+
+To update: `docker compose pull && docker compose up -d`. Or let it update itself, as root with
+`./docker-update.sh --enable`: it checks every 5 minutes, waits until no request is running, and
+goes back to the previous image if the new one does not answer. `WOL_IMAGE_TAG` in `.env` chooses
+between releases (`latest`) and every merge to `main` (`dev`).
+
+A `config.yaml` from an older setup works unchanged: copy it, together with `.ssh` and
+`state.json`, into the volume `wol-llm-proxy` before the first start.
+
+## Setup without Docker
 
 ### 1. Prepare the GPU PC
 
@@ -96,6 +127,18 @@ decision with its reason.
 
 In your clients, replace the address of the GPU PC with the address of the proxy.
 
+### 6. Web UI (optional)
+
+It is off until it has a login. As root on the proxy machine:
+
+```bash
+( umask 077; { echo WOL_ADMIN_USER=admin
+  /opt/wol-llm-proxy/venv/bin/wol-llm-proxy hash-password; } > /etc/wol-llm-proxy/admin.env )
+systemctl restart wol-llm-proxy
+```
+
+Then open `http://192.168.1.10:8484`.
+
 ### Updating
 
 `git pull && ./deploy/install.sh` in your clone keeps your config. Or let the proxy
@@ -119,7 +162,8 @@ one does not answer. Log: `journalctl -u wol-llm-proxy-update`.
 | Path | Upstream | Wakes? | Activity? |
 |---|---|---|---|
 | `/api/chat`, `/api/generate`, `/api/embed(dings)`, `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings` | Ollama | yes | yes |
-| `/api/pull`, `/api/delete`, `/api/create`, `/api/copy`, any other path | Ollama | yes | yes |
+| `/api/pull`, `/api/delete`, `/api/create`, `/api/copy`, `/api/push` | refused, unless `allow_model_management: true`; the web UI can do it | – | – |
+| any other path | Ollama (`default_upstream`) | yes | yes |
 | `/v1/chat/completions`, `/v1/messages`, `/v1/responses` with a `basalt-*` model | Basalt (second engine, takes turns with Ollama) | yes | yes |
 | `/v1/audio/transcriptions`, `/v1/audio/translations` | Speaches | yes | yes |
 | `/v1/audio/speech` | `model` matches `qwen3-tts*` → TTS wrapper, otherwise Speaches | yes | yes |
@@ -132,7 +176,9 @@ Routes per upstream live in the config (`routes`, `model_match`). `/v1/models` i
 
 ## More services on the same PC (optional)
 
-Each is an upstream in the config, off by default. Installers are in `gpu-host/`.
+In the web UI, **Services → Install on a host** gives you one command per service to run on
+the GPU PC. Without it, each is an upstream in the config, off by default, and the installers
+are in `gpu-host/`.
 
 | | |
 |---|---|
@@ -140,6 +186,8 @@ Each is an upstream in the config, off by default. Installers are in `gpu-host/`
 | Qwen3-TTS | text to speech, [gpu-host/qwen3-tts](gpu-host/qwen3-tts/README.md) |
 | [docling-serve](https://github.com/docling-project/docling-serve) | document reading for PaperlessBrain, [gpu-host/docling](gpu-host/docling/README.md) |
 | [Basalt](https://github.com/jesdga95/basalt) | a second inference engine, [gpu-host/basalt](gpu-host/basalt/README.md) |
+| [Strata](https://github.com/Niko1221/Strata) | one large model, **experimental**: never run with a model so far, [gpu-host/strata](gpu-host/strata/README.md) |
+| Helper | load and graphics memory for the web UI, models of Basalt and Strata, keeps the PC on while it is in use, [gpu-host/helper](gpu-host/helper/README.md) |
 
 - **Two engines, one card.** Ollama and Basalt both want the whole GPU, so they take
   turns (`exclusive_with`). The proxy waits until the other one has finished, frees its
@@ -160,7 +208,7 @@ Each is an upstream in the config, off by default. Installers are in `gpu-host/`
 
 - `GET /proxy/status` (`?services=false` skips the health checks, which cost up to 2 s when a service is stopped) → `{"host": "asleep|waking|up|shutting_down", "woken_by_proxy", "last_activity", "idle_profile", "idle_minutes", "inflight", "gpu_holder", "services": {"ollama": "up|down|disabled", …}, "last_error", "last_shutdown_reason", "shutdown_retry_at", "shutdown_at", "holds"}`
 - `POST /proxy/wake` (Bearer token) → wake; without a body it counts as woken by the proxy if the host was off. `{"mode": "manual"}`: no idle shutdown; `"hours": 5` sets the timer; `"wait": false` answers `202` at once.
-- `POST /proxy/shutdown` (Bearer token) → manual shutdown with the same logind safeguard (`409` if someone is at the seat). A locked session is nobody at the seat. `{"force": true}` skips the check.
+- `POST /proxy/shutdown` (Bearer token) → manual shutdown with the same logind safeguard (`409` if someone is at the seat). A locked session is nobody at the seat. `{"force": true}` skips the check. Without `?host=` it reaches every host that allows it (`remote_shutdown`, on by default; "Programs may shut it down" in the web UI).
 - `PUT /proxy/timer` `{"hours": 2}` or `{"extend_hours": 1}`, `DELETE /proxy/timer` → shutdown timer (at most 48 h). It skips the seat check; a request in flight, a hold or a busy host postpones it. It is void once the host has been off for 5 minutes.
 - `PUT /proxy/hold/{name}` `{"hours": 12, "why": "…"}`, `DELETE /proxy/hold/{name}` → no idle shutdown and no timer while a hold is active (at most 24 h).
 - `GET /proxy/events` → power log, newest first: `at`, `action`, `by`, `why`. Bodies of the calls above take `"by"`.

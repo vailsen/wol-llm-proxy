@@ -66,7 +66,7 @@ def fake(monkeypatch):
         self._probe = (power_mod.time.monotonic(), up)
         return up
 
-    async def healthy(self, up, timeout=3.0):
+    async def healthy(self, up, timeout=3.0, connect=1.0):
         return f.services_up
 
     async def no_sleep(s):

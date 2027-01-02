@@ -49,6 +49,16 @@ pinning:
 
 default_upstream: ollama             # serves the Ollama API and every unlisted path
 
+# API keys for the clients, made in the web UI. `trusted`: addresses that need
+# none, for programs that cannot send one.
+access:
+  require_api_key: false
+  trusted: []                        # e.g. ["192.168.1.30", "192.168.2.0/24"]
+
+# Let clients of this port (it has no login) change the models on the GPU host:
+# /api/pull, /api/delete, /api/create, /api/copy, /api/push.
+allow_model_management: false
+
 upstreams:
   ollama:
     base_url: http://192.168.1.20:11434
@@ -99,7 +109,8 @@ upstreams:
     release: "POST /sleep"           # falls back to stopping the unit
     acquire: "POST /wake"
     api_key: ""                      # /etc/basalt/api-key on the GPU host
-    idle_stop_minutes: 30            # stop the unit: frees the RAM copy too
+    # No idle_stop_minutes: Basalt's own "idle-unload" frees VRAM and RAM while its
+    # server stays up and answers status requests, like Ollama's.
     idle_sleep_s: 300                # = basalt_config.json "idle-sleep": /v1/models marks the model asleep after it
     enabled: false
 

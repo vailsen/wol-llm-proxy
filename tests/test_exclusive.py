@@ -69,6 +69,7 @@ class Card:
 
 def _cfg(**basalt):
     return {
+        "allow_model_management": True,
         "power": {"service_start_timeout_s": 0.2},
         "upstreams": {
             "ollama": {"base_url": "http://10.0.0.5:11434", "health_path": "/api/version",
@@ -90,7 +91,7 @@ def card(tmp_path, fake, monkeypatch):
         gpu = Card()
         up = {"ollama": True, "basalt": True}
 
-        async def healthy(self, u, timeout=3.0):
+        async def healthy(self, u, timeout=3.0, connect=1.0):
             return up.get(u.name, True)
 
         async def systemctl(self, action, unit):
@@ -136,14 +137,15 @@ def test_they_take_turns_and_the_engine_is_woken_only_after_a_sleep(card):
     ]
 
 
-def test_a_failed_sleep_stops_the_unit(card):
+def test_a_failed_sleep_restarts_the_unit(card):
+    """Stopping frees the card; the server comes back, as it loads on request."""
     client, pm, gpu, up = card()
     with client:
         chat(client, BIG)
         gpu.sleep_status = 501
         chat(client, MODEL)
-    assert gpu.events[-3:] == ["basalt sleep", "stop basalt", f"ollama {MODEL}"]
-    assert pm.state()["service_stopped"]["basalt"] is True
+    assert gpu.events[-4:] == ["basalt sleep", "stop basalt", "start basalt", f"ollama {MODEL}"]
+    assert up["basalt"] is True
 
 
 def test_an_engine_without_a_loaded_model_stays_up(card):
@@ -225,15 +227,8 @@ def test_ollama_requests_keep_their_headers(card):
 
 
 def _on_gpu(client):
-    """The app's per-upstream count of requests on the GPU (closure state)."""
-    for route in client.app.routes:
-        fn = getattr(route, "endpoint", None)
-        if fn and fn.__name__ == "proxied":
-            cells = dict(zip(fn.__code__.co_freevars, (c.cell_contents for c in fn.__closure__)))
-            take = cells["take_gpu"]
-            inner = dict(zip(take.__code__.co_freevars, (c.cell_contents for c in take.__closure__)))
-            return inner["on_gpu"]
-    raise AssertionError("proxied route not found")
+    """The count of requests on the GPU, per upstream."""
+    return client.app.state.core.hosts["default"].gpu.on_gpu
 
 
 # ── config ──────────────────────────────────────────────────────────────
