@@ -17,10 +17,10 @@ All work happens on a branch. `main` stays as it is until the end, because auto-
 - Overview: what each service is doing, "Free GPU". Graphs and log by API key. `POST /proxy/shutdown` reaches every host that allows it.
 - Strata: installer and choice of the model, marked experimental. Tried in a Fedora container up to the download of the engine; no model has run with it.
 - Speaches and Qwen3-TTS: installers tried in containers with a real card (Speaches on Debian 13, Ubuntu 24.04 and Fedora, Qwen3-TTS on the same three), also over an older installation and with an own voice; they set the firewall and can be removed.
-- Open in step 6: both installers on the maintainer's host. Basalt is only tried on the maintainer's host.
+- Both installers also ran on the maintainer's host. Basalt is only tried there.
 - Done from later steps: models of Ollama (download, delete, context size), request log, load and speed graphs.
 - Dropped: translating /api/chat for models of other engines (programs speak the OpenAI API), and conversations.
-- Next: step 12.
+- Step 12: README and `docs/UPGRADE.md` are written. Auto-update from 0.1 to this branch, and back after a broken commit, tried in a Debian 13 container. Open: merge to `main`, then the real setup moves to the normal paths.
 
 ## Steps
 1. **Multi-host core.** Split `app.py` into routing, VRAM, warm-up and listings. Each host gets its own power state, idle timer, VRAM owner and services. Old `config.yaml` still loads as one host.

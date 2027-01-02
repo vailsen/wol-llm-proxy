@@ -11,15 +11,20 @@ Behind it, the PC with the GPU may sleep.
 - Listing models or checking status never wakes the PC. Those answers come from a cache.
 - After an idle time the PC is shut down again, but **only if the proxy woke it**. A PC
   that you switched on yourself, or that someone is sitting at, stays on.
-- Optional: several services on the same PC (speech, document reading, a second
-  inference engine), started when needed and stopped when idle.
+- Optional: several GPU PCs, and several services on each (speech, document reading, a
+  second inference engine), started when needed and stopped when idle.
+- A web UI for everything: hosts, services, models, API keys, a log of who used what
+  (never the conversations), load and speed.
 
 Made for [PaperlessBrain](https://github.com/vailsen/paperless-brain), which shows
 the asleep / waking / up state in its dashboard. Works with any client that can talk
 to Ollama or an OpenAI-compatible server, for example Open WebUI.
 
+Coming from version 0.1? Read [the upgrade guide](docs/UPGRADE.md).
+
 > A personal homelab project, shared as-is. **Keep it inside your own network**: like
-> Ollama itself, the inference endpoint has no login.
+> Ollama itself, the inference endpoint has no login until you require API keys, and
+> nothing here is encrypted.
 
 ## What you need
 
@@ -46,6 +51,9 @@ Open `http://<this machine>:8484`, log in and add your GPU PC while it is switch
 proxy finds its services. **Set up access** gives you one command to run on the GPU PC, so
 that the proxy may shut it down; **Services** has such commands for speech and documents too.
 **Connect** shows the address for your programs and makes their API keys.
+
+To update: `git pull && docker compose build && docker compose up -d`. Running answers may
+finish first (at most 2 minutes).
 
 A `config.yaml` from an older setup works unchanged: copy it, together with `.ssh` and
 `state.json`, into the volume `wol-llm-proxy` before the first start.
@@ -116,6 +124,18 @@ decision with its reason.
 
 In your clients, replace the address of the GPU PC with the address of the proxy.
 
+### 6. Web UI (optional)
+
+It is off until it has a login. As root on the proxy machine:
+
+```bash
+( umask 077; { echo WOL_ADMIN_USER=admin
+  /opt/wol-llm-proxy/venv/bin/wol-llm-proxy hash-password; } > /etc/wol-llm-proxy/admin.env )
+systemctl restart wol-llm-proxy
+```
+
+Then open `http://192.168.1.10:8484`.
+
 ### Updating
 
 `git pull && ./deploy/install.sh` in your clone keeps your config. Or let the proxy
@@ -139,7 +159,8 @@ one does not answer. Log: `journalctl -u wol-llm-proxy-update`.
 | Path | Upstream | Wakes? | Activity? |
 |---|---|---|---|
 | `/api/chat`, `/api/generate`, `/api/embed(dings)`, `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings` | Ollama | yes | yes |
-| `/api/pull`, `/api/delete`, `/api/create`, `/api/copy`, any other path | Ollama | yes | yes |
+| `/api/pull`, `/api/delete`, `/api/create`, `/api/copy`, `/api/push` | refused, unless `allow_model_management: true`; the web UI can do it | – | – |
+| any other path | Ollama (`default_upstream`) | yes | yes |
 | `/v1/chat/completions`, `/v1/messages`, `/v1/responses` with a `basalt-*` model | Basalt (second engine, takes turns with Ollama) | yes | yes |
 | `/v1/audio/transcriptions`, `/v1/audio/translations` | Speaches | yes | yes |
 | `/v1/audio/speech` | `model` matches `qwen3-tts*` → TTS wrapper, otherwise Speaches | yes | yes |
@@ -152,7 +173,9 @@ Routes per upstream live in the config (`routes`, `model_match`). `/v1/models` i
 
 ## More services on the same PC (optional)
 
-Each is an upstream in the config, off by default. Installers are in `gpu-host/`.
+In the web UI, **Services → Install on a host** gives you one command per service to run on
+the GPU PC. Without it, each is an upstream in the config, off by default, and the installers
+are in `gpu-host/`.
 
 | | |
 |---|---|
@@ -160,6 +183,8 @@ Each is an upstream in the config, off by default. Installers are in `gpu-host/`
 | Qwen3-TTS | text to speech, [gpu-host/qwen3-tts](gpu-host/qwen3-tts/README.md) |
 | [docling-serve](https://github.com/docling-project/docling-serve) | document reading for PaperlessBrain, [gpu-host/docling](gpu-host/docling/README.md) |
 | [Basalt](https://github.com/jesdga95/basalt) | a second inference engine, [gpu-host/basalt](gpu-host/basalt/README.md) |
+| [Strata](https://github.com/Niko1221/Strata) | one large model, **experimental**: never run with a model so far, [gpu-host/strata](gpu-host/strata/README.md) |
+| Helper | load and graphics memory for the web UI, models of Basalt and Strata, keeps the PC on while it is in use, [gpu-host/helper](gpu-host/helper/README.md) |
 
 - **Two engines, one card.** Ollama and Basalt both want the whole GPU, so they take
   turns (`exclusive_with`). The proxy waits until the other one has finished, frees its
