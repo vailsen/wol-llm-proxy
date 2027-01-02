@@ -17,9 +17,17 @@
     (e.path === '/v1/audio/transcriptions' ? ` \\\n  -F file=@audio.wav -F model=MODEL` : '') +
     (Array.isArray(e.example) ? e.example.map((x) => ` \\\n  ${x}`).join('') : e.example ? ` \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify(e.example).replace('MODEL', model)}'` : '')
   function start() { name = ''; services = []; error = ''; dialog = { kind: 'new' } }
+  // A service the key names but that is switched off stays listed, so saving does not drop it.
+  const choices = $derived([...known, ...(dialog?.k?.services ?? []).filter((n) => !known.includes(n) && app.settings.upstreams[n])])
+  function edit(k) { name = k.name; services = k.services.filter((n) => app.settings.upstreams[n]); error = ''; dialog = { kind: 'edit', k } }
   async function create(ev) {
     ev.preventDefault()
     try {
+      if (dialog.kind === 'edit') {
+        await api(`keys/${dialog.k.id}`, 'PATCH', { name, services: $state.snapshot(services) })
+        dialog = null
+        return await load()
+      }
       const made = await api('keys', 'POST', { name, services: $state.snapshot(services) })
       dialog = { kind: 'show', key: made.key }
       await load()
@@ -46,6 +54,7 @@
         <Switch on={required} label="Only programs with a key" change={(on) => save((s) => { s.access = { ...s.access, require_api_key: on } })} /></div>
       {#each keys as k (k.id)}
         <div class="row sp"><div class="grow"><h3>{k.name}</h3><small><code>{k.hint}</code> · {k.services.length ? k.services.map(titleOf).join(', ') : 'All services'} · {used(k.last_used)}</small></div>
+          <button class="t" onclick={() => edit(k)}>Edit</button>
           <button class="t" onclick={() => (dialog = { kind: 'delete', k })}>Delete</button>
           <Switch on={k.enabled} label={k.name} change={async (on) => { await api(`keys/${k.id}`, 'PATCH', { enabled: on }); await load() }} /></div>
       {/each}
@@ -67,14 +76,14 @@
   </section>
 {/if}
 
-{#if dialog?.kind === 'new'}
-  <Dialog title="New API key" close={() => { if (dialog?.kind === 'new') dialog = null }}>
+{#if dialog?.kind === 'new' || dialog?.kind === 'edit'}
+  <Dialog title={dialog.kind === 'edit' ? 'Edit API key' : 'New API key'} close={() => { if (dialog?.kind === 'new' || dialog?.kind === 'edit') dialog = null }}>
     <form class="stack" onsubmit={create}>
       <label class="f">Which program is it for?<input type="text" bind:value={name} placeholder="Home Assistant" maxlength="60" required /></label>
       <fieldset><legend>May use</legend><p class="m">Nothing ticked means every service.</p>
-        <div class="checks">{#each known as n}<label><input type="checkbox" value={n} bind:group={services} />{titleOf(n)}</label>{/each}</div></fieldset>
+        <div class="checks">{#each choices as n}<label><input type="checkbox" value={n} bind:group={services} />{titleOf(n)}</label>{/each}</div></fieldset>
       {#if error}<p class="err">{error}</p>{/if}
-      <div class="row"><button class="p">Create key</button><button type="button" onclick={() => (dialog = null)}>Cancel</button></div>
+      <div class="row"><button class="p">{dialog.kind === 'edit' ? 'Save' : 'Create key'}</button><button type="button" onclick={() => (dialog = null)}>Cancel</button></div>
     </form>
   </Dialog>
 {:else if dialog?.kind === 'show'}
