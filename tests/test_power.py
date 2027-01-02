@@ -71,7 +71,7 @@ def test_a_stopped_service_is_started_over_ssh(pm, fake, monkeypatch):
     calls = []
     health = [False, False, True]
 
-    async def healthy(self, up, timeout=3.0):
+    async def healthy(self, up, timeout=3.0, connect=1.0):
         return health.pop(0) if len(health) > 1 else health[0]
 
     async def systemctl(action, unit):

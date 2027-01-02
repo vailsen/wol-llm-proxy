@@ -6,6 +6,7 @@ never reaches a request."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import sqlite3
@@ -48,6 +49,9 @@ class Activity:
         self._refused: dict[tuple, float] = {}
         #: Requests being answered: id -> what is known so far.
         self.running: dict[int, dict] = {}
+        #: Per host, for `usage_soon`: the last answer and the question under way.
+        self.usage_seen: dict[str, dict | None] = {}
+        self.asking: dict[str, asyncio.Task] = {}
 
     def _open(self) -> sqlite3.Connection:
         if self._db is None:
@@ -249,6 +253,21 @@ async def usage(h: "HostRuntime") -> dict | None:
     except (httpx.HTTPError, ValueError):
         return None
     return {k: data.get(k) for k in ("cpu", "mem", "gpu", "busy")} if isinstance(data, dict) and data else None
+
+
+async def usage_soon(h: "HostRuntime", wait: float = 0.25) -> dict | None:
+    """The same for the web UI, which must not wait for a helper that does not
+    answer: what it said last, if it takes longer than `wait` seconds."""
+    a = h.core.activity
+
+    async def ask() -> None:
+        a.usage_seen[h.name] = await usage(h)
+
+    task = a.asking.get(h.name)
+    if task is None or task.done():
+        task = a.asking[h.name] = asyncio.create_task(ask())
+    await asyncio.wait({task}, timeout=wait)
+    return a.usage_seen.get(h.name)
 
 
 async def sample_all(core: "Core") -> None:

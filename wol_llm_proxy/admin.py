@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import admin_hosts, admin_models, connect
-from .activity import usage as usage_of
+from .activity import usage_soon as usage_of
 from .auth import SESSION_S, Auth
 from .control import host_status
 from .core import Core, HostRuntime

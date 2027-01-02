@@ -59,5 +59,7 @@
       <Page />
     </main>
   </div>
+{:else}
+  <p class="empty m">Loading…</p>
 {/if}
 <div id="toast" role="status" class:on={app.toast}>{app.toast}</div>

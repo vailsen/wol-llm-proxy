@@ -37,7 +37,8 @@ async def host_status(h: HostRuntime, services: bool = True) -> dict:
     health: dict[str, str] = {}
     checks = {n: u for n, u in ups.items() if u.enabled}
     if services and up:
-        res = await asyncio.gather(*(power.service_healthy(u, timeout=2) for u in checks.values()))
+        # A firewall drops what asks for a stopped service: do not wait long for it.
+        res = await asyncio.gather(*(power.service_healthy(u, timeout=2, connect=0.4) for u in checks.values()))
         health = {n: ("up" if ok else "down") for n, ok in zip(checks, res)}
     elif services:
         health = {n: "down" for n in checks}

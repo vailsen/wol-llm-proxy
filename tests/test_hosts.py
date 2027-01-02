@@ -74,7 +74,7 @@ def lan(monkeypatch):
         self._probe = (power_mod.time.monotonic(), up)
         return up
 
-    async def healthy(self, up, timeout=3.0):
+    async def healthy(self, up, timeout=3.0, connect=1.0):
         return self.cfg.host.address in lan.on
 
     monkeypatch.setattr(power_mod.PowerManager, "host_reachable", reachable)

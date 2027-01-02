@@ -305,7 +305,7 @@ def vram(tmp_path, fake, monkeypatch):
     gpu = Gpu()
     up = {"ollama": True, "speaches": True, "qwen3-tts": True}
 
-    async def healthy(self, u, timeout=3.0):
+    async def healthy(self, u, timeout=3.0, connect=1.0):
         return up[u.name]
 
     async def systemctl(self, action, unit):

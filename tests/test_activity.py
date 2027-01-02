@@ -180,3 +180,31 @@ def test_only_one_api_key(tmp_path):
     assert [r["service"] for r in a.log(key="Chat", find="oll")] == ["ollama"]
     assert [c["key"] for c in a.clients(1, key="")] == [""] and a.keys() == ["", "Chat"]
     a.close()
+
+
+def test_the_web_ui_does_not_wait_for_a_silent_helper(monkeypatch):
+    import asyncio
+    import time
+    from types import SimpleNamespace
+
+    from wol_llm_proxy import activity
+
+    answer = {"delay": 0.0}
+
+    async def usage(h):
+        await asyncio.sleep(answer["delay"])
+        return {"cpu": answer["delay"]}
+
+    monkeypatch.setattr(activity, "usage", usage)
+    h = SimpleNamespace(name="pc", core=SimpleNamespace(activity=SimpleNamespace(usage_seen={}, asking={})))
+
+    async def run():
+        assert await activity.usage_soon(h) == {"cpu": 0.0}
+        answer["delay"] = 0.3
+        start = time.monotonic()
+        assert await activity.usage_soon(h, wait=0.05) == {"cpu": 0.0}   # the last answer
+        assert time.monotonic() - start < 0.25
+        await asyncio.sleep(0.35)
+        assert h.core.activity.usage_seen["pc"] == {"cpu": 0.3}
+
+    asyncio.run(run())

@@ -91,7 +91,7 @@ def card(tmp_path, fake, monkeypatch):
         gpu = Card()
         up = {"ollama": True, "basalt": True}
 
-        async def healthy(self, u, timeout=3.0):
+        async def healthy(self, u, timeout=3.0, connect=1.0):
             return up.get(u.name, True)
 
         async def systemctl(self, action, unit):
