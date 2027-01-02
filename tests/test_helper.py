@@ -46,7 +46,7 @@ def test_several_cards_count_as_one(helper, monkeypatch):
     card = {"name": "A", "util": 10, "used": 2, "total": 24, "temp": 40, "watts": None}
     monkeypatch.setattr(helper.shutil, "which", lambda _: "/usr/bin/nvidia-smi")
     monkeypatch.setattr(helper, "nvidia", lambda: ([card, {**card, "util": 90, "temp": 70}], []))
-    monkeypatch.setattr(helper, "amd", lambda: ([], []))
+    monkeypatch.setattr(helper, "amd", lambda: ([{**card, "name": "in the processor", "total": 2, "util": 99}], []))
     assert helper.gpu() == {"name": "A + A", "util": 90, "vram_used_gb": 4, "vram_total_gb": 48, "temp": 70,
                             "watts": None, "apps": []}
 

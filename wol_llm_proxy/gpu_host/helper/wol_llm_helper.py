@@ -116,7 +116,7 @@ def amd():
     cards = []
     for dev in sorted(DRM.glob("card[0-9]*/device")):
         total = read(dev / "mem_info_vram_total")
-        if not total or total < 2 * 1024 ** 3:   # the graphics inside the processor
+        if not total:
             continue
         sensor = next(iter(sorted(dev.glob("hwmon/hwmon*"))), dev)
         temp, watts = read(sensor / "temp1_input"), read(sensor / "power1_average")
@@ -138,6 +138,8 @@ def gpu():
             continue
     if not cards:
         return None
+    # Not the small graphics inside the processor next to a real card.
+    cards = [c for c in cards if c["total"] * 4 >= max(x["total"] for x in cards)]
     temps, watts = ([c[k] for c in cards if c[k] is not None] for k in ("temp", "watts"))
     return {"name": " + ".join(c["name"] for c in cards), "util": max(c["util"] for c in cards),
             "vram_used_gb": round(sum(c["used"] for c in cards), 2),
