@@ -252,6 +252,11 @@ def create_admin_app(core: Core, auth: Auth, settings: Settings, port: int = 848
             return error(400, str(exc))
         return {"ok": True} if core.keys.change(ident, **changes) else error(404, "no such key")
 
+    @app.post("/api/keys/{ident}/rotate")
+    async def rotate_key(ident: str):
+        key = core.keys.rotate(ident)
+        return {"key": key} if key else error(404, "no such key")
+
     @app.delete("/api/keys/{ident}")
     async def delete_key(ident: str):
         return {"ok": True} if core.keys.delete(ident) else error(404, "no such key")

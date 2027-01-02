@@ -106,6 +106,10 @@ def test_keys_over_the_web_ui(ui):  # noqa: F811
     assert client.patch(f"/api/keys/{new['id']}", json=change).status_code == 200
     found = core.keys.find(new["key"])   # the key itself stays
     assert (found["name"], found["services"]) == ("WebUI", [])
+    old, new["key"] = new["key"], client.post(f"/api/keys/{new['id']}/rotate", json={}).json()["key"]
+    assert core.keys.find(old) is None and core.keys.find(new["key"])["name"] == "WebUI"
+    assert len(client.get("/api/keys").json()["keys"]) == 1
+    assert client.post("/api/keys/nope/rotate", json={}).status_code == 404
     assert client.patch(f"/api/keys/{new['id']}", json={"enabled": False}).status_code == 200
     assert core.keys.find(new["key"])["enabled"] is False
     assert client.request("DELETE", f"/api/keys/{new['id']}", json={}).status_code == 200

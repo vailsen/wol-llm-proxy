@@ -55,12 +55,17 @@ class Keys:
     def list(self) -> list[dict]:
         return [{"id": i, **{k: v for k, v in r.items() if k != "hash"}} for i, r in self._keys.items()]
 
+    def _new(self) -> tuple[str, dict]:
+        """A fresh key, and what is kept of it."""
+        key = PREFIX + secrets.token_urlsafe(32)
+        return key, {"hint": key[:8] + "…" + key[-4:], "hash": self._digest(key)}
+
     def create(self, name: str, services: list[str] | None = None) -> tuple[str, str]:
         """Returns id and key."""
-        key = PREFIX + secrets.token_urlsafe(32)
+        key, kept = self._new()
         ident = secrets.token_hex(6)
-        self._keys[ident] = {"name": name, "hint": key[:8] + "…" + key[-4:], "hash": self._digest(key),
-                             "enabled": True, "services": services or [], "created": time.time(), "last_used": None}
+        self._keys[ident] = {"name": name, **kept, "enabled": True, "services": services or [],
+                             "created": time.time(), "last_used": None}
         self._save()
         return ident, key
 
@@ -70,6 +75,15 @@ class Keys:
         self._keys[ident].update(changes)
         self._save()
         return True
+
+    def rotate(self, ident: str) -> str | None:
+        """A new key for the same entry; the old one stops working at once."""
+        if ident not in self._keys:
+            return None
+        key, kept = self._new()
+        self._keys[ident].update(kept, last_used=None)
+        self._save()
+        return key
 
     def delete(self, ident: str) -> bool:
         if self._keys.pop(ident, None) is None:

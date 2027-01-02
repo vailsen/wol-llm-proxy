@@ -34,6 +34,7 @@
     } catch (e) { error = e.message }
   }
   async function remove(k) { try { await api(`keys/${k.id}`, 'DELETE'); await load() } catch (e) { toast(e.message) } dialog = null }
+  async function rotate(k) { try { const { key } = await api(`keys/${k.id}/rotate`, 'POST', {}); dialog = { kind: 'show', key }; await load() } catch (e) { toast(e.message); dialog = null } }
   async function saveTrusted() {
     try { await save((s) => { s.access = { ...s.access, trusted: lines(trusted) } }); dialog = null } catch (e) { error = e.message }
   }
@@ -55,6 +56,7 @@
       {#each keys as k (k.id)}
         <div class="row sp"><div class="grow"><h3>{k.name}</h3><small><code>{k.hint}</code> · {k.services.length ? k.services.map(titleOf).join(', ') : 'All services'} · {used(k.last_used)}</small></div>
           <button class="t" onclick={() => edit(k)}>Edit</button>
+          <button class="t" onclick={() => (dialog = { kind: 'rotate', k })}>Rotate key</button>
           <button class="t" onclick={() => (dialog = { kind: 'delete', k })}>Delete</button>
           <Switch on={k.enabled} label={k.name} change={async (on) => { await api(`keys/${k.id}`, 'PATCH', { enabled: on }); await load() }} /></div>
       {/each}
@@ -90,6 +92,11 @@
   <Dialog title="Copy the key now" close={() => (dialog = null)}>
     <p>It is shown only this once.</p><pre style="margin:0">{dialog.key}</pre>
     <div class="row"><button class="p" onclick={() => copy(dialog.key)}>Copy</button><button onclick={() => (dialog = null)}>Done</button></div>
+  </Dialog>
+{:else if dialog?.kind === 'rotate'}
+  <Dialog title="New key for {dialog.k.name}?" close={() => { if (dialog?.kind === 'rotate') dialog = null }}>
+    <p>The old key stops working at once. Enter the new one in the program. Name and services stay as they are.</p>
+    <div class="row"><button class="p" onclick={() => rotate(dialog.k)}>Make new key</button><button onclick={() => (dialog = null)}>Cancel</button></div>
   </Dialog>
 {:else if dialog?.kind === 'delete'}
   <Dialog title="Delete the key of {dialog.k.name}?" close={() => (dialog = null)}>
