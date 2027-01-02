@@ -6,6 +6,7 @@ name: Test and image
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", "docs/**"]   # no new image, no restart for text
     tags: ["v*"]
   pull_request:
 
